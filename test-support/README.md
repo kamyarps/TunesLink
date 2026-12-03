@@ -70,7 +70,7 @@ signed APK without removing the installation.
 API 37 is also required in the [device matrix](../.github/workflows/android-device.yml), including
 the [integration script](../scripts/android-emulator-integration.sh) permission scenarios. Release
 publishing depends on that matrix passing; a failed emulator boot does not count as validation.
-Use Command-line Tools 23.0 when creating the `android-37.0` AVD and check its `.ini` contains
+Use Command-line Tools 24.0 when creating the `android-37.0` AVD and check its `.ini` contains
 `target=android-37.0`. Older tools can write `target=android-0`, causing repeated SurfaceFlinger
 `hasReadColorBufferDma` crashes before app testing. The workflow checks this metadata explicitly.
 

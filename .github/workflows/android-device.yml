@@ -131,8 +131,8 @@ jobs:
           image="system-images;android-${IMAGE_PLATFORM};${IMAGE_TARGET};x86_64"
           # Older avdmanager versions parse 37.0 as android-0, disabling the
           # renderer features this image needs and crashing SurfaceFlinger.
-          sdkmanager "cmdline-tools;23.0"
-          tools="$ANDROID_HOME/cmdline-tools/23.0/bin"
+          sdkmanager "cmdline-tools;24.0"
+          tools="$ANDROID_HOME/cmdline-tools/24.0/bin"
           "$tools/sdkmanager" "platform-tools" "emulator" "$image"
           mkdir -p "$ANDROID_AVD_HOME"
           avd_path="$ANDROID_AVD_HOME/tuneslink-ci.avd"

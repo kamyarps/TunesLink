@@ -121,6 +121,7 @@ android {
 dependencies {
     // Backport Base64, streams, and functional interfaces for Android 6 and 7.
     coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.5"
+    // Compose 1.13 (BOM 2026.11.01+) requires API 24; 1.12 preserves Android 6 support.
     def composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation composeBom
     def coroutinesVersion = "1.11.0"
@@ -128,8 +129,8 @@ dependencies {
 
     implementation "androidx.activity:activity-compose:1.13.0"
     implementation "androidx.core:core:1.19.1"
-    implementation "androidx.lifecycle:lifecycle-runtime-compose:2.11.0"
-    implementation "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.11.0"
+    implementation "androidx.lifecycle:lifecycle-runtime-compose:2.11.1"
+    implementation "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.11.1"
     // NavigationEvent 1.2 requires API 24; 1.1.2 preserves Android 6 support.
     implementation "androidx.navigationevent:navigationevent-compose:1.1.2"
     constraints {

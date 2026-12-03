@@ -299,7 +299,7 @@ internal fun PrivacyPolicyLink(modifier: Modifier = Modifier) {
     TunesLinkTextLink(
         label = stringResource(R.string.privacy_policy),
         // A device without a browser has nothing to open the link with.
-        onClick = { runCatching { uriHandler.openUri(url) } },
+        onClick = { val _ = runCatching { uriHandler.openUri(url) } },
         modifier = modifier,
     )
 }

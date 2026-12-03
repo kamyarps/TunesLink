@@ -405,7 +405,7 @@ internal fun SearchScreen(state: TunesLinkUiState, viewModel: TunesLinkViewModel
     val listState = key(searchIdentity) { rememberLazyListState() }
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
-    val dismissSearchFocus = {
+    val dismissSearchFocus: () -> Unit = {
         // Clearing all focus can return it to the first text field on Android 6.
         // Keep focus on the search container while dismissing its input method.
         searchFocusRequester.requestFocus()

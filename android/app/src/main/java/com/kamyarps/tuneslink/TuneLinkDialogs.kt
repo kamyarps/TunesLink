@@ -409,7 +409,7 @@ private fun PcSetupDialog(
                 .setType("text/plain")
                 .putExtra(Intent.EXTRA_SUBJECT, shareTitle)
                 .putExtra(Intent.EXTRA_TEXT, shareText)
-            runCatching { context.startActivity(Intent.createChooser(send, shareTitle)) }
+            val _ = runCatching { context.startActivity(Intent.createChooser(send, shareTitle)) }
         },
         dismissLabel = stringResource(R.string.done),
     )
