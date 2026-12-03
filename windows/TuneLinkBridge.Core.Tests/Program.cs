@@ -11,7 +11,8 @@ internal static class Program
         if (args.Contains("--itunes-worker-demo", StringComparer.Ordinal))
             return ItunesWorkerHost.RunAsync(new DemoController(), FaultAsync).GetAwaiter().GetResult();
         if (args.Contains("--itunes-worker", StringComparer.Ordinal))
-            return ItunesWorkerHost.RunAsync(new ItunesController()).GetAwaiter().GetResult();
+            return ItunesWorkerHost.RunAsync(new ItunesController(ItunesWorkerHost.ConfigDirectory(args)))
+                .GetAwaiter().GetResult();
         if (args.Contains("--live-itunes-test", StringComparer.Ordinal))
             return LiveItunesTest.RunAsync().GetAwaiter().GetResult();
         PresentationTests.Run();

@@ -120,7 +120,9 @@ internal sealed class BridgeRuntime : IDisposable
         try
         {
             Identity = identity = new BridgeTlsIdentity(launch.ConfigDirectory);
-            media = controller = launch.Demo ? new DemoController() : new IsolatedItunesController();
+            media = controller = launch.Demo
+                ? new DemoController()
+                : new IsolatedItunesController(configDirectory: launch.ConfigDirectory);
             StateHub = stateHub = new PlaybackStateHub(media);
             AddressSelector = addressSelector = new NetworkAddressSelector();
             Server = server = new BridgeServer(

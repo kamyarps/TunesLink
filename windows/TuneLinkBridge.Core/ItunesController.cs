@@ -1742,7 +1742,8 @@ internal sealed partial class ItunesController : IMediaController
         if (disposed) return;
         disposed = true;
         queue.CompleteAdding();
-        staThread.Join(TimeSpan.FromSeconds(3));
-        queue.Dispose();
+        // A thread still blocked in a COM call returns to the queue afterwards; disposing the
+        // queue under it would throw on that thread and crash the exiting worker.
+        if (staThread.Join(TimeSpan.FromSeconds(3))) queue.Dispose();
     }
 }

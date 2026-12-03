@@ -53,7 +53,8 @@ internal static class Program
     {
         if (args.Contains("--itunes-worker", StringComparer.OrdinalIgnoreCase))
         {
-            result = ItunesWorkerHost.RunAsync(new ItunesController()).GetAwaiter().GetResult();
+            result = ItunesWorkerHost.RunAsync(
+                new ItunesController(ItunesWorkerHost.ConfigDirectory(args))).GetAwaiter().GetResult();
             return true;
         }
         if (args.Contains("--itunes-worker-demo", StringComparer.OrdinalIgnoreCase))

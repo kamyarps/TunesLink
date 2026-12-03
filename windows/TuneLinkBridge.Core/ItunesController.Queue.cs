@@ -311,7 +311,10 @@ internal sealed partial class ItunesController
     {
         if (queueRecoveryChecked || queueBuild is not null) return;
         managedQueue ??= LoadManagedQueue();
-        if (managedQueue is not { } queue) return;
+        // Nothing saved (or nothing usable) cannot become recoverable later: only this worker
+        // writes the record, and it keeps what it writes in memory. Reading again on every
+        // state sample would reopen, and possibly reparse, the file several times a second.
+        if (managedQueue is not { } queue) { queueRecoveryChecked = true; return; }
         if (queue.Next == queue.Order.Length) { queueRecoveryChecked = true; return; }
         dynamic app = appObject;
         dynamic? playlist = null;
@@ -511,13 +514,15 @@ internal sealed partial class ItunesController
         int generation = AbandonQueueBuild();
         dynamic app = appObject;
         dynamic? playlist = null;
+        dynamic? playlistTracks = null;
         try
         {
             playlist = app.CurrentPlaylist
                 ?? throw new MediaUnavailableException("Playback changed while updating the queue; try again");
             // The songs now in the playlist, as positions in the collection, in playlist order.
             List<int> entries = [];
-            foreach (object entry in ComItems((object?)playlist.Tracks))
+            playlistTracks = playlist.Tracks;
+            foreach (object entry in ComItems((object?)playlistTracks))
             {
                 try
                 {
@@ -526,6 +531,8 @@ internal sealed partial class ItunesController
                 }
                 finally { ReleaseCom(entry); }
             }
+            ReleaseCom(playlistTracks);
+            playlistTracks = null;
             int position = entries.IndexOf(current);
             if (position < 0 || entries.Contains(-1))
                 throw new MediaUnavailableException("Playback changed while updating the queue; try again");
@@ -581,8 +588,9 @@ internal sealed partial class ItunesController
             entries.RemoveRange(kept, entries.Count - kept);
 
             int[] order = [.. entries, .. upcoming.Skip(planned)];
+            HashSet<int> keptEntries = [.. entries];
             Dictionary<int, int> indices = active.TrackIndices
-                .Where(pair => entries.Contains(pair.Value))
+                .Where(pair => keptEntries.Contains(pair.Value))
                 .ToDictionary(pair => pair.Key, pair => pair.Value);
             managedQueue = active with { Order = order, TrackIndices = indices };
             int next = entries.Count;
@@ -600,7 +608,11 @@ internal sealed partial class ItunesController
                 EnqueueInternal(() => ContinueQueueBuild(build));
             }
         }
-        finally { ReleaseCom(playlist); }
+        finally
+        {
+            ReleaseCom(playlistTracks);
+            ReleaseCom(playlist);
+        }
     }
 
     /// <summary>

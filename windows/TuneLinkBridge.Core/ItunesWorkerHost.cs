@@ -5,6 +5,17 @@ namespace TunesLinkBridge;
 
 internal static class ItunesWorkerHost
 {
+    internal const string ConfigDirectoryOption = "--config-directory";
+
+    /// <summary>The bridge's data directory passed to a worker, or null for the default.</summary>
+    internal static string? ConfigDirectory(string[] args)
+    {
+        for (int index = 0; index < args.Length - 1; index++)
+            if (string.Equals(args[index], ConfigDirectoryOption, StringComparison.OrdinalIgnoreCase))
+                return string.IsNullOrWhiteSpace(args[index + 1]) ? null : args[index + 1];
+        return null;
+    }
+
     internal static async Task<int> RunAsync(IMediaController media,
         Func<ItunesWorkerRequest, CancellationToken, Task<ItunesWorkerResponse>>? customOperation = null)
     {

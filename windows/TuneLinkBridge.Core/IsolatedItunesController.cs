@@ -10,10 +10,11 @@ internal sealed class IsolatedItunesController : IMediaController
 
     internal IsolatedItunesController(string workerArgument = "--itunes-worker",
                                       bool diagnostics = true,
-                                      TimeSpan? workerIdleTimeout = null)
+                                      TimeSpan? workerIdleTimeout = null,
+                                      string? configDirectory = null)
     {
-        interactiveWorker = new(workerArgument, diagnostics, workerIdleTimeout);
-        libraryWorker = new(workerArgument, diagnostics, workerIdleTimeout);
+        interactiveWorker = new(workerArgument, diagnostics, workerIdleTimeout, configDirectory);
+        libraryWorker = new(workerArgument, diagnostics, workerIdleTimeout, configDirectory);
     }
 
     public Task<PlaybackState> GetStateAsync(CancellationToken cancellationToken = default) =>
@@ -62,6 +63,7 @@ internal sealed class ItunesWorkerClient : IDisposable
 
     private readonly SemaphoreSlim requestGate = new(1, 1);
     private readonly string workerArgument;
+    private readonly string? configDirectory;
     private readonly bool diagnostics;
     private readonly TimeSpan workerIdleTimeout;
     private readonly System.Threading.Timer idleTimer;
@@ -74,9 +76,12 @@ internal sealed class ItunesWorkerClient : IDisposable
     private bool disposed;
 
     internal ItunesWorkerClient(string workerArgument, bool diagnostics,
-                                TimeSpan? workerIdleTimeout)
+                                TimeSpan? workerIdleTimeout, string? configDirectory = null)
     {
         this.workerArgument = workerArgument;
+        // The worker keeps its library index and playback queue beside the bridge's own data.
+        this.configDirectory = string.IsNullOrWhiteSpace(configDirectory)
+            ? null : Path.GetFullPath(configDirectory);
         this.diagnostics = diagnostics;
         // Keep the isolated worker alive long enough to reuse its bounded library snapshot.
         // The process still exits after inactivity and remains isolated from the WinUI host.
@@ -357,6 +362,11 @@ internal sealed class ItunesWorkerClient : IDisposable
             start.ArgumentList.Add(assemblyPath);
         }
         start.ArgumentList.Add(workerArgument);
+        if (configDirectory is not null)
+        {
+            start.ArgumentList.Add(ItunesWorkerHost.ConfigDirectoryOption);
+            start.ArgumentList.Add(configDirectory);
+        }
         worker = Process.Start(start)
             ?? throw new InvalidOperationException("Could not start the iTunes worker");
         workerResponses = new BoundedLineReader(worker.StandardOutput,
