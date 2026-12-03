@@ -779,7 +779,7 @@ private fun TabletAlbumsPane(state: TunesLinkUiState, actions: TabletLibraryActi
                         contentType = "progress",
                     ) { TabletProgress() }
                 }
-                if (browse.collectionsCursor.hasPrevious && browse.collectionsCursor.error != null) {
+                if (browse.collectionsCursor.showsPreviousError) {
                     item(
                         key = "albums-previous-error",
                         span = { GridItemSpan(maxLineSpan) },
@@ -854,9 +854,11 @@ private fun TabletAlbumsPane(state: TunesLinkUiState, actions: TabletLibraryActi
                         }
                     }
                 }
-                item(key = "albums-page-error", span = { GridItemSpan(maxLineSpan) }, contentType = "error") {
-                    LibraryPageError(browse.collectionsCursor.error) {
-                        actions.retry(LibraryBrowseTarget.Collections)
+                if (browse.collectionsCursor.showsTrailingError) {
+                    item(key = "albums-page-error", span = { GridItemSpan(maxLineSpan) }, contentType = "error") {
+                        LibraryPageError(browse.collectionsCursor.error) {
+                            actions.retry(LibraryBrowseTarget.Collections)
+                        }
                     }
                 }
                 if (browse.collectionsCursor.isLoadingMore) {
@@ -1130,7 +1132,7 @@ private fun TabletCollectionMasterDetail(state: TunesLinkUiState, actions: Table
                         bottom = 8.dp + LocalWorkspaceBottomInset.current),
                 ) {
                     if (browse.collectionsCursor.isLoadingPrevious) item(contentType = "progress") { TabletProgress() }
-                    if (browse.collectionsCursor.hasPrevious && browse.collectionsCursor.error != null) {
+                    if (browse.collectionsCursor.showsPreviousError) {
                         item(key = "collections-previous-error", contentType = "error") {
                             LibraryPageError(browse.collectionsCursor.error) {
                                 actions.retry(LibraryBrowseTarget.Collections)
@@ -1145,9 +1147,11 @@ private fun TabletCollectionMasterDetail(state: TunesLinkUiState, actions: Table
                             onClick = { actions.openCollection(collection) },
                         )
                     }
-                    item(key = "collections-page-error", contentType = "error") {
-                        LibraryPageError(browse.collectionsCursor.error) {
-                            actions.retry(LibraryBrowseTarget.Collections)
+                    if (browse.collectionsCursor.showsTrailingError) {
+                        item(key = "collections-page-error", contentType = "error") {
+                            LibraryPageError(browse.collectionsCursor.error) {
+                                actions.retry(LibraryBrowseTarget.Collections)
+                            }
                         }
                     }
                     if (browse.collectionsCursor.isLoadingMore) item(contentType = "progress") { TabletProgress() }
@@ -1295,7 +1299,13 @@ private fun TabletGroupedCollectionDetail(
         if (state.browse.tracksCursor.isLoadingPrevious) item(contentType = "progress") {
             Box(spaced) { TabletProgress() }
         }
-        if (state.browse.tracksCursor.error != null) item(key = "grouped-page-error", contentType = "error") {
+        // One error row: below the songs when more can load after a failed next page,
+        // otherwise above them.
+        val tracksCursor = state.browse.tracksCursor
+        val trailingTracksError = tracksCursor.error != null &&
+            tracksCursor.errorDirection != PageDirection.Previous &&
+            (tracksCursor.hasMore || tracksCursor.hasPrevious)
+        if (tracksCursor.error != null && !trailingTracksError) item(key = "grouped-page-error", contentType = "error") {
             Box(spaced) {
                 LibraryPageError(state.browse.tracksCursor.error) { actions.retry(LibraryBrowseTarget.Tracks) }
             }
@@ -1355,9 +1365,7 @@ private fun TabletGroupedCollectionDetail(
                 }
             }
         }
-        if (state.browse.tracksCursor.error != null &&
-            (state.browse.tracksCursor.hasMore || state.browse.tracksCursor.hasPrevious)
-        ) item(key = "grouped-next-error", contentType = "error") {
+        if (trailingTracksError) item(key = "grouped-next-error", contentType = "error") {
             Box(spaced) {
                 LibraryPageError(state.browse.tracksCursor.error) { actions.retry(LibraryBrowseTarget.Tracks) }
             }
@@ -1439,7 +1447,7 @@ private fun TabletSongsPane(
                     ),
                 ) {
                     if (cursor.isLoadingPrevious) item(contentType = "progress") { TabletProgress() }
-                    if (cursor.hasPrevious && error != null) item(key = "songs-previous-error", contentType = "error") {
+                    if (cursor.showsPreviousError) item(key = "songs-previous-error", contentType = "error") {
                         LibraryPageError(error, onRetry)
                     }
                     itemsIndexed(
@@ -1460,7 +1468,9 @@ private fun TabletSongsPane(
                             striped = index % 2 == 1,
                         )
                     }
-                    item(key = "songs-page-error", contentType = "error") { LibraryPageError(error, onRetry) }
+                    if (cursor.showsTrailingError) {
+                        item(key = "songs-page-error", contentType = "error") { LibraryPageError(error, onRetry) }
+                    }
                     if (cursor.isLoadingMore || cursor.isLoading) item(contentType = "progress") { TabletProgress() }
                 }
             }

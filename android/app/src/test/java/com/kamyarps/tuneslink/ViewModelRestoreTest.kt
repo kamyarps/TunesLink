@@ -44,6 +44,70 @@ class ViewModelRestoreTest {
         repository.close()
     }
 
+    @Test fun theWorkspaceRetriesAnIndexingLibraryFromNowPlaying() {
+        val client = FakeClient()
+        val repository = BridgeRepository(client, pairedStore())
+        val vm = testViewModel(repository, TunesLinkUiState(
+            route = TunesLinkRoute.Connected(TunesLinkDestination.NowPlaying),
+            connection = ConnectionState.Connected("PC"),
+        ))
+        vm.foreground.value = true
+        vm.openLibraryKind(LibraryBrowseKind.Songs)
+        val first = requireNotNull(client.library)
+        first.failure("Indexing", false, BridgeClient.ErrorCode.fromWire("library_indexing"))
+        dispatcher.scheduler.advanceTimeBy(3_000)
+        dispatcher.scheduler.runCurrent()
+        // The phone's Now Playing screen hides the library: wait for it to be shown.
+        assertSame(first, client.library)
+        // The workspace shows the library beside Now Playing, so the retry runs there.
+        vm.tabletWorkspaceVisible.value = true
+        dispatcher.scheduler.runCurrent()
+        assertNotSame(first, client.library)
+        repository.close()
+    }
+
+    @Test fun retryingAFailedNextPageKeepsTheWindowAndShowsOneError() {
+        val client = FakeClient()
+        val repository = BridgeRepository(client, pairedStore())
+        val vm = testViewModel(repository, TunesLinkUiState(
+            route = TunesLinkRoute.Connected(TunesLinkDestination.Library),
+            connection = ConnectionState.Connected("PC"),
+        ))
+        fun page(offset: Int) = BridgeClient.LibraryPage((offset until offset + 60).map {
+            BridgeClient.LibraryTrack("t$it", "Song $it", "Artist", "Album", 60.0, 0, 0, "", "")
+        }, offset, 60, 600, true)
+        vm.openLibraryKind(LibraryBrowseKind.Songs)
+        requireNotNull(client.library).success(page(0))
+        vm.loadMoreBrowse(LibraryBrowseTarget.Tracks)
+        assertEquals(60, client.libraryOffset)
+        requireNotNull(client.library).failure("Offline", false)
+        val failed = vm.mutableState.value.browse.tracksCursor
+        assertEquals(PageDirection.Next, failed.errorDirection)
+        assertTrue(failed.showsTrailingError)
+        assertFalse(failed.showsPreviousError)
+        assertEquals(60, vm.mutableState.value.browse.tracks.size)
+
+        vm.retryBrowse(LibraryBrowseTarget.Tracks)
+        assertEquals(60, client.libraryOffset)
+        assertTrue(vm.mutableState.value.browse.tracksCursor.isLoadingMore)
+        requireNotNull(client.library).success(page(60))
+        val settled = vm.mutableState.value.browse
+        assertEquals(120, settled.tracks.size)
+        assertNull(settled.tracksCursor.error)
+        repository.close()
+    }
+
+    @Test fun aFailedEarlierPageIsOfferedOnlyAboveTheRows() {
+        val failed = LibraryPageCursor(windowStart = 120, hasPrevious = true, hasMore = true,
+            error = "Offline", errorDirection = PageDirection.Previous)
+        assertTrue(failed.showsPreviousError)
+        assertFalse(failed.showsTrailingError)
+        // A window that could not reload has no direction: one row, below.
+        val reload = failed.copy(errorDirection = null)
+        assertFalse(reload.showsPreviousError)
+        assertTrue(reload.showsTrailingError)
+    }
+
     @Test fun processDeathRestoresDestinationModalAndInputs() {
         val client = FakeClient()
         val repository = BridgeRepository(client, pairedStore())
@@ -77,6 +141,24 @@ class ViewModelRestoreTest {
         assertEquals(1, client.starts)
         assertEquals("PC", vm.mutableState.value.bridgeName)
         repository.close()
+    }
+
+    @Test fun aWarmStartOfAPairedPhoneShowsConnectingInsteadOfWelcome() {
+        // The repository has already loaded (the process outlived the previous activity), and
+        // the activity connects only once it reaches the foreground.
+        val client = FakeClient()
+        val repository = BridgeRepository(client, pairedStore())
+        val vm = testViewModel(repository, state = null)
+        assertEquals(TunesLinkRoute.Connecting, vm.mutableState.value.route)
+        assertEquals(0, client.starts)
+        vm.onForeground()
+        assertEquals(TunesLinkRoute.Connecting, vm.mutableState.value.route)
+        assertEquals(1, client.starts)
+        repository.close()
+
+        val unpaired = BridgeRepository(FakeClient(), SecureStore(MemoryBackend(), CountingCrypto()))
+        assertEquals(TunesLinkRoute.Welcome, testViewModel(unpaired, state = null).mutableState.value.route)
+        unpaired.close()
     }
 
     @Test fun pcSetupGuideOpensAndSurvivesProcessDeath() {

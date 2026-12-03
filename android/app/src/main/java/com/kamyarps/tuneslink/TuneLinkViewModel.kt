@@ -87,6 +87,8 @@ internal class TunesLinkViewModel(
     internal var artworkRetryJob: Job? = null
     internal val artworkSession = MutableStateFlow(0L)
     internal val foreground = MutableStateFlow(false)
+    /** The tablet workspace shows the library panes on Now Playing as well as on Library. */
+    internal val tabletWorkspaceVisible = MutableStateFlow(false)
     internal var artworkRequest: BridgeRepository.RequestHandle = BridgeRepository.RequestHandle.NONE
     /** Queued or in-flight playback commands, by pending-mutation operation ID. */
     internal val commandRequests = mutableMapOf<Long, BridgeRepository.RequestHandle>()
@@ -155,9 +157,14 @@ internal class TunesLinkViewModel(
                     discoveryError = if (repository.secureStorageRequiresRecovery()) {
                         localizedString(R.string.secure_storage_recovery_required)
                     } else it.discoveryError,
-                    route = if (saved == null && it.route == TunesLinkRoute.Connecting) {
-                        TunesLinkRoute.Welcome
-                    } else it.route,
+                    route = when {
+                        saved == null && it.route == TunesLinkRoute.Connecting -> TunesLinkRoute.Welcome
+                        // A warm start (storage already loaded) begins on Welcome. A paired phone
+                        // reconnects from foreground instead, so show that, as a cold start does.
+                        saved != null && it.route == TunesLinkRoute.Welcome &&
+                            !it.navigation.switchingComputer -> resumeRoute()
+                        else -> it.route
+                    },
                 )
             }
             if (saved != null && mutableState.value.navigation.switchingComputer) {
@@ -1262,10 +1269,13 @@ internal class TunesLinkViewModel(
             if (DemoBridge.ENABLED && DemoBridge.isDemoAddress(trimmed)) return null
             val parts = trimmed.split(':')
             if (parts.size !in 1..2) return R.string.address_format_error
-            val octets = parts[0].split('.').mapNotNull(String::toIntOrNull)
-            if (octets.size != 4 || octets.any { it !in 0..255 }) {
+            // Every part must be a plain decimal octet, as the connection itself requires.
+            val octetParts = parts[0].split('.')
+            if (octetParts.size != 4 || octetParts.any { it.length !in 1..3 || it.any { c -> c !in '0'..'9' } }) {
                 return R.string.address_invalid_ipv4
             }
+            val octets = octetParts.map(String::toInt)
+            if (octets.any { it !in 0..255 }) return R.string.address_invalid_ipv4
             if (parts.size == 2 && (parts[1].toIntOrNull() !in 1..65535)) {
                 return R.string.address_invalid_port
             }

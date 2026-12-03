@@ -333,6 +333,7 @@ private fun TunesLinkApp(
 
     val connectedDestination = (state.route as? TunesLinkRoute.Connected)?.destination
     val connected = connectedDestination != null
+    LaunchedEffect(useTabletWorkspace) { viewModel.tabletWorkspaceVisible.value = useTabletWorkspace }
     LaunchedEffect(useTabletWorkspace, connected) {
         // Returning from the workspace (for example rotating a phone back to portrait) restores
         // the Library root if the workspace only opened its default category for display.

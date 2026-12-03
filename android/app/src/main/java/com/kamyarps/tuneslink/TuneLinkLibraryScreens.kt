@@ -184,7 +184,7 @@ internal fun LibraryBrowseScreen(
                 if (browse.isLoadingPrevious) {
                     item(contentType = "progress") { LibraryPageProgress() }
                 }
-                if (browse.visibleCursor.hasPrevious && browseError != null) {
+                if (browse.visibleCursor.showsPreviousError) {
                     item(key = "browse-previous-error", contentType = "error") {
                         LibraryPageError(browseError) { viewModel.retryBrowse(browse.visibleTarget) }
                     }
@@ -239,8 +239,10 @@ internal fun LibraryBrowseScreen(
                         }
                     }
                 }
-                item(key = "browse-page-error", contentType = "error") {
-                    LibraryPageError(browseError) { viewModel.retryBrowse(browse.visibleTarget) }
+                if (browse.visibleCursor.showsTrailingError) {
+                    item(key = "browse-page-error", contentType = "error") {
+                        LibraryPageError(browseError) { viewModel.retryBrowse(browse.visibleTarget) }
+                    }
                 }
                 if (browse.isLoadingMore) {
                     item(contentType = "progress") { LibraryPageProgress() }

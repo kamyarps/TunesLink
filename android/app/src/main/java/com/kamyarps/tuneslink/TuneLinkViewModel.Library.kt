@@ -221,6 +221,14 @@ internal fun TunesLinkViewModel.retryBrowse(target: LibraryBrowseTarget) {
     val kind = browse.kind ?: return
     val cursor = browse.cursor(target)
     if (cursor.isBusy) return
+    // Retry the page that failed, keeping the rows already shown.
+    if (cursor.error != null && browse.itemCount(target) > 0) {
+        when (cursor.errorDirection) {
+            PageDirection.Next -> if (cursor.hasMore) return loadMoreBrowse(target)
+            PageDirection.Previous -> if (cursor.hasPrevious) return loadPreviousBrowse(target)
+            null -> Unit
+        }
+    }
     requestBrowsePage(target, kind, browse.selectedCollection, cursor.windowStart,
         TunesLinkViewModel.PAGE_SIZE, cursor.copy(isLoading = true, error = null))
 }
@@ -492,7 +500,9 @@ internal fun TunesLinkViewModel.libraryResult(
             val error = localizedFailure(message, R.string.error_library_unavailable, code)
             mutableState.update { it.copy(library = it.library.failedSearch(query, error, direction)) }
             if (code == BridgeClient.ErrorCode.LIBRARY_INDEXING) {
-                libraryRequest = retryAfterIndexing(TunesLinkDestination.Search) {
+                libraryRequest = retryAfterIndexing({ destination, _ ->
+                    destination == TunesLinkDestination.Search
+                }) {
                     if (generation == libraryGeneration) retrySearch()
                 }
             }
@@ -678,20 +688,30 @@ private fun TunesLinkViewModel.failBrowseCursor(
 ) {
     val failure = localizedFailure(message, R.string.error_library_unavailable, code)
     mutableState.update {
+        val cursor = it.browse.cursor(target)
         it.copy(
             browse = it.browse.withCursor(
                 target,
-                it.browse.cursor(target).copy(
+                cursor.copy(
                     isLoading = false,
                     isLoadingMore = false,
                     isLoadingPrevious = false,
                     error = failure,
+                    errorDirection = when {
+                        cursor.isLoading -> null
+                        cursor.isLoadingPrevious -> PageDirection.Previous
+                        cursor.isLoadingMore -> PageDirection.Next
+                        else -> null
+                    },
                 ),
             ),
         )
     }
     if (code == BridgeClient.ErrorCode.LIBRARY_INDEXING) {
-        val retry = retryAfterIndexing(TunesLinkDestination.Library) {
+        val retry = retryAfterIndexing({ destination, workspace ->
+            destination == TunesLinkDestination.Library ||
+                (workspace && destination == TunesLinkDestination.NowPlaying)
+        }) {
             val browse = mutableState.value.browse
             val kind = browse.kind ?: return@retryAfterIndexing
             requestBrowsePage(target, kind, browse.selectedCollection, requestedOffset,
@@ -702,13 +722,16 @@ private fun TunesLinkViewModel.failBrowseCursor(
     }
 }
 
+/** Retries once the screen that asked is on screen again: [shown] gets the destination and
+ * whether the tablet workspace is the layout. */
 private fun TunesLinkViewModel.retryAfterIndexing(
-    destination: TunesLinkDestination, retry: () -> Unit,
+    shown: (TunesLinkDestination, Boolean) -> Boolean, retry: () -> Unit,
 ): BridgeRepository.RequestHandle {
     val job = viewModelScope.launch {
         delay(2_000)
-        foreground.combine(mutableState) { visible, state ->
-            visible && state.route == TunesLinkRoute.Connected(destination)
+        combine(foreground, mutableState, tabletWorkspaceVisible) { visible, state, workspace ->
+            val route = state.route as? TunesLinkRoute.Connected
+            visible && route != null && shown(route.destination, workspace)
         }.first { it }
         retry()
     }
@@ -737,6 +760,7 @@ internal fun <T> settledCursor(
     isLoadingMore = false,
     isLoadingPrevious = false,
     error = null,
+    errorDirection = null,
 )
 
 internal fun <T> provisionalCursor(

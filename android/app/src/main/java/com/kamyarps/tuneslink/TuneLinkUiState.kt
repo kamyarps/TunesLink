@@ -142,8 +142,16 @@ internal data class LibraryPageCursor(
     val isLoadingMore: Boolean = false,
     val isLoadingPrevious: Boolean = false,
     val error: String? = null,
+    /** Which page failed; null when the window itself could not load. */
+    val errorDirection: PageDirection? = null,
 ) {
     val isBusy: Boolean get() = isLoading || isLoadingMore || isLoadingPrevious
+
+    /** A failed earlier page is offered above the rows; every other failure below them. */
+    val showsPreviousError: Boolean
+        get() = error != null && hasPrevious && errorDirection == PageDirection.Previous
+    val showsTrailingError: Boolean
+        get() = error != null && !showsPreviousError
 }
 
 internal data class LibraryBrowseUiState(
@@ -175,6 +183,8 @@ internal data class LibraryBrowseUiState(
         }
 
     val visibleItemsEmpty: Boolean get() = if (showingTracks) tracks.isEmpty() else collections.isEmpty()
+    fun itemCount(target: LibraryBrowseTarget): Int =
+        if (target == LibraryBrowseTarget.Tracks) tracks.size else collections.size
     val visibleCursor: LibraryPageCursor get() = cursor(visibleTarget)
     val total: Int get() = visibleCursor.total
     val hasMore: Boolean get() = visibleCursor.hasMore

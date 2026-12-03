@@ -81,7 +81,7 @@ internal fun LibraryUiState.pageCursor() = LibraryPageCursor(
     total = total, windowStart = windowStart, revision = revision,
     hasMore = hasMore, hasPrevious = hasPrevious,
     isLoading = isRefreshing, isLoadingMore = isLoadingMore,
-    isLoadingPrevious = isLoadingPrevious, error = error,
+    isLoadingPrevious = isLoadingPrevious, error = error, errorDirection = errorDirection,
 )
 
 @Composable
