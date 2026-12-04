@@ -109,6 +109,41 @@ internal fun TunesLinkViewModel.openLibraryKind(kind: LibraryBrowseKind) {
     }
 }
 
+internal fun TunesLinkViewModel.updateBrowseFilter(typed: String) {
+    val value = boundedSearchQuery(typed)
+    mutableState.update { it.copy(browse = it.browse.copy(filterText = value)) }
+}
+
+/**
+ * Reloads the shown list of collections for the filter typed into it. Stale text (typed before
+ * the list changed) and an already-loaded filter are ignored, so this is safe to call for every
+ * settled keystroke and every navigation.
+ */
+internal fun TunesLinkViewModel.commitBrowseFilter(typed: String) {
+    val browse = mutableState.value.browse
+    val kind = browse.kind ?: return
+    val filter = typed.trim()
+    if (!browse.filterable || browse.filterText.trim() != filter ||
+        browse.collectionsFilter == filter
+    ) return
+    browseCollectionsRequest.cancel()
+    val generation = ++browseCollectionsGeneration
+    // The previous rows stay up until the narrowed list arrives, which then replaces them.
+    mutableState.update {
+        it.copy(browse = it.browse.copy(
+            collectionsFilter = filter,
+            collectionsCursor = it.browse.collectionsCursor.copy(isLoading = true,
+                isLoadingMore = false, isLoadingPrevious = false, error = null,
+                errorDirection = null),
+        ))
+    }
+    val parent = browse.albumParent
+    browseCollectionsRequest = repository.getCollections(
+        parent?.kind?.wireValue ?: kind.wireValue, parent?.id.orEmpty(), filter, 0,
+        TunesLinkViewModel.PAGE_SIZE, browseCollectionsResult(generation, replace = true),
+    )
+}
+
 internal fun TunesLinkViewModel.openPhoneLibraryCollection(
     collection: LibraryCollectionUiState,
     scrollIndex: Int,
@@ -268,9 +303,11 @@ private fun TunesLinkViewModel.requestBrowsePage(
     mutableState.update { it.copy(browse = it.browse.withCursor(target, cursor)) }
     if (target == LibraryBrowseTarget.Collections) {
         browseCollectionsRequest.cancel()
-        val parent = mutableState.value.browse.albumParent
+        val browse = mutableState.value.browse
+        val parent = browse.albumParent
         browseCollectionsRequest = repository.getCollections(
-            parent?.kind?.wireValue ?: kind.wireValue, parent?.id.orEmpty(), "", offset, limit,
+            parent?.kind?.wireValue ?: kind.wireValue, parent?.id.orEmpty(), browse.collectionsFilter,
+            offset, limit,
             browseCollectionsResult(browseCollectionsGeneration, replace = false, requestedOffset = offset),
         )
         return

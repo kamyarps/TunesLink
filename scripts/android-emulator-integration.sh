@@ -209,6 +209,24 @@ capture "empty-search-back"
 tap_node text "Playlists"
 wait_node text "Night Drive" >/dev/null
 capture "playlist-collections"
+# A list of collections narrows on the computer as its filter is typed: "All Songs" drops out.
+enter_edit_text "night"
+dismiss_ime_if_visible
+for _ in $(seq 1 10); do
+  dump_ui
+  node_center text "All Songs" >/dev/null || break
+  sleep 1
+done
+dump_ui
+if node_center text "All Songs" >/dev/null; then
+  printf 'The filtered playlists still list All Songs.\n' >&2
+  exit 1
+fi
+node_center text "Night Drive" >/dev/null
+capture "playlist-filtered"
+tap_node desc "Clear filter"
+wait_node text "All Songs" >/dev/null
+dismiss_ime_if_visible
 tap_node text "Night Drive"
 wait_node text "Midnight Drive" >/dev/null
 capture "playlist-tracks"

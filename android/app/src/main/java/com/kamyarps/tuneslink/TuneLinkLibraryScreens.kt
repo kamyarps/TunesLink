@@ -30,6 +30,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -83,8 +85,13 @@ internal fun LibraryBrowseScreen(
     LibraryPagination(listState, browse.visibleCursor,
         onPrevious = { viewModel.loadPreviousBrowse(browse.visibleTarget) },
         onNext = { viewModel.loadMoreBrowse(browse.visibleTarget) })
+    ScrollToTopWhenFiltered(browse.albumParent?.id ?: browse.kind?.name, browse.collectionsFilter) {
+        collectionsListState.scrollToItem(0)
+    }
+    val filterFocusParking = remember { FocusRequester() }
 
-    Column(modifier) {
+    // The container parks focus when the filter's input method is dismissed (see SearchScreen).
+    Column(modifier.focusRequester(filterFocusParking).focusTarget().imePadding()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -107,6 +114,14 @@ internal fun LibraryBrowseScreen(
             )
             Spacer(Modifier.width(TunesLinkSpacing.small))
             ComputerConnectionAction(state.bridgeName, state.connection, viewModel::showConnectionDetails)
+        }
+        if (!showingTracks && browse.showsFilterField) {
+            LibraryFilterField(
+                browse,
+                onTextChange = viewModel::updateBrowseFilter,
+                focusParking = filterFocusParking,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+            )
         }
 
         when {
@@ -140,6 +155,8 @@ internal fun LibraryBrowseScreen(
                 onRetry = { viewModel.retryBrowse(browse.visibleTarget) },
                 modifier = Modifier.fillMaxSize(),
             )
+            !showingTracks && browse.collections.isEmpty() && browse.collectionsFilter.isNotEmpty() ->
+                NoFilterMatches(browse.collectionsFilter)
             !showingTracks && browse.collections.isEmpty() -> {
                 val empty = if (browse.albumParent != null) {
                     LibraryEmptyCopy(R.string.no_albums, R.string.no_albums_detail)
@@ -249,6 +266,74 @@ internal fun LibraryBrowseScreen(
                 }
             }
         }
+    }
+}
+
+/**
+ * Narrows the shown artists, albums, genres, or playlists on the computer as the user types.
+ * [focusParking] takes focus when the input method is dismissed, as Search does on Android 6.
+ */
+@Composable
+internal fun LibraryFilterField(
+    browse: LibraryBrowseUiState,
+    onTextChange: (String) -> Unit,
+    focusParking: FocusRequester,
+    modifier: Modifier = Modifier,
+) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    OutlinedTextField(
+        value = browse.filterText,
+        onValueChange = onTextChange,
+        modifier = modifier.fillMaxWidth(),
+        placeholder = {
+            Text(stringResource(browse.filterLabel()), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        leadingIcon = { Icon(TuneLinkIcons.Search, contentDescription = null) },
+        trailingIcon = {
+            if (browse.filterText.isNotEmpty()) {
+                IconButton(onClick = { onTextChange("") }) {
+                    Icon(TuneLinkIcons.Clear, stringResource(R.string.clear_filter))
+                }
+            }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        colors = tunesLinkTextFieldColors(),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = {
+            focusParking.requestFocus()
+            keyboardController?.hide()
+        }),
+    )
+}
+
+@Composable
+internal fun NoFilterMatches(filter: String) = ContentState(
+    stringResource(R.string.no_filter_matches),
+    stringResource(R.string.no_filter_matches_detail, filter),
+    modifier = Modifier.fillMaxSize(),
+)
+
+internal fun LibraryBrowseUiState.filterLabel(): Int = when {
+    albumParent != null -> R.string.filter_albums
+    kind == LibraryBrowseKind.Playlists -> R.string.filter_playlists
+    kind == LibraryBrowseKind.Artists -> R.string.filter_artists
+    kind == LibraryBrowseKind.Genres -> R.string.filter_genres
+    else -> R.string.filter_albums
+}
+
+/**
+ * Returns the list of collections [list] to its top when its filter changes, so the narrowed list
+ * is read from its first row. Opening another list never scrolls: a list returned to keeps its
+ * place.
+ */
+@Composable
+internal fun ScrollToTopWhenFiltered(list: Any?, filter: String, scrollToTop: suspend () -> Unit) {
+    val shown = remember(list) { mutableStateOf(filter) }
+    LaunchedEffect(list, filter) {
+        if (filter == shown.value) return@LaunchedEffect
+        shown.value = filter
+        scrollToTop()
     }
 }
 

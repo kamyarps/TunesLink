@@ -44,6 +44,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,6 +73,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
@@ -106,6 +110,7 @@ private class TabletLibraryActions(
     val loadMore: (LibraryBrowseTarget) -> Unit,
     val retry: (LibraryBrowseTarget) -> Unit,
     val playTrack: (TrackUiState, SelectedLibraryCollection?) -> Unit,
+    val filter: (String) -> Unit,
 )
 
 private class TabletSearchActions(
@@ -137,6 +142,7 @@ internal fun TabletTunesWorkspace(
             loadMore = { viewModel.loadMoreBrowse(it) },
             retry = { viewModel.retryBrowse(it) },
             playTrack = { track, collection -> viewModel.playTrack(track, collection) },
+            filter = { viewModel.updateBrowseFilter(it) },
         )
     }
     val searchActions = remember(viewModel) {
@@ -710,6 +716,33 @@ private fun TabletAlbumsPane(state: TunesLinkUiState, actions: TabletLibraryActi
     LibraryPagination(gridState, browse.collectionsCursor,
         onPrevious = { actions.loadPrevious(LibraryBrowseTarget.Collections) },
         onNext = { actions.loadMore(LibraryBrowseTarget.Collections) })
+    ScrollToTopWhenFiltered(browse.albumParent?.id, browse.collectionsFilter) { gridState.scrollToItem(0) }
+    val compactHeight = with(LocalDensity.current) {
+        LocalWindowInfo.current.containerSize.height.toDp() < HEIGHT_MEDIUM_LOWER_BOUND_DP.dp
+    }
+    val focusParking = remember { FocusRequester() }
+    Column(Modifier.fillMaxSize().focusRequester(focusParking).focusTarget()) {
+        if (browse.showsFilterField) {
+            val padding = if (compactHeight) 12.dp else 24.dp
+            LibraryFilterField(browse, actions.filter, focusParking,
+                Modifier.padding(start = padding, top = padding, end = padding).widthIn(max = 480.dp))
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            TabletAlbumsContent(state, actions, gridState, compactHeight,
+                gridTop = if (browse.showsFilterField) 12.dp else null)
+        }
+    }
+}
+
+@Composable
+private fun TabletAlbumsContent(
+    state: TunesLinkUiState,
+    actions: TabletLibraryActions,
+    gridState: LazyGridState,
+    compactHeight: Boolean,
+    gridTop: Dp?,
+) {
+    val browse = state.browse
     when {
         browse.collectionsCursor.isLoading && browse.collections.isEmpty() -> ContentState(
             stringResource(R.string.loading_library),
@@ -723,6 +756,8 @@ private fun TabletAlbumsPane(state: TunesLinkUiState, actions: TabletLibraryActi
             onRetry = { actions.openKind(LibraryBrowseKind.Albums) },
             modifier = Modifier.fillMaxSize(),
         )
+        browse.collections.isEmpty() && !browse.collectionsCursor.isBusy &&
+            browse.collectionsFilter.isNotEmpty() -> NoFilterMatches(browse.collectionsFilter)
         browse.collections.isEmpty() && !browse.collectionsCursor.isBusy -> {
             val empty = if (browse.albumParent != null) {
                 LibraryEmptyCopy(R.string.no_albums, R.string.no_albums_detail)
@@ -736,10 +771,6 @@ private fun TabletAlbumsPane(state: TunesLinkUiState, actions: TabletLibraryActi
             )
         }
         else -> BoxWithConstraints(Modifier.fillMaxSize()) {
-            val density = LocalDensity.current
-            val compactHeight = with(density) {
-                LocalWindowInfo.current.containerSize.height.toDp() < HEIGHT_MEDIUM_LOWER_BOUND_DP.dp
-            }
             val contentPadding = if (compactHeight) 12.dp else 24.dp
             val targetCellWidth = if (compactHeight) 108.dp else 174.dp
             val columnCount = ((maxWidth - contentPadding * 2) / targetCellWidth)
@@ -757,7 +788,7 @@ private fun TabletAlbumsPane(state: TunesLinkUiState, actions: TabletLibraryActi
                 columns = GridCells.Fixed(columnCount),
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = contentPadding, top = contentPadding,
+                contentPadding = PaddingValues(start = contentPadding, top = gridTop ?: contentPadding,
                     end = contentPadding, bottom = contentPadding + LocalWorkspaceBottomInset.current),
                 horizontalArrangement = Arrangement.spacedBy(if (compactHeight) 12.dp else 18.dp),
                 verticalArrangement = Arrangement.spacedBy(if (compactHeight) 12.dp else 20.dp),
@@ -1084,8 +1115,10 @@ private fun TabletCollectionMasterDetail(state: TunesLinkUiState, actions: Table
     LibraryPagination(listState, browse.collectionsCursor,
         onPrevious = { actions.loadPrevious(LibraryBrowseTarget.Collections) },
         onNext = { actions.loadMore(LibraryBrowseTarget.Collections) })
+    ScrollToTopWhenFiltered(kind, browse.collectionsFilter) { listState.scrollToItem(0) }
+    val focusParking = remember { FocusRequester() }
     val collectionsEmpty = browse.collections.isEmpty() && !browse.collectionsCursor.isBusy &&
-        browse.collectionsCursor.error == null
+        browse.collectionsCursor.error == null && browse.collectionsFilter.isEmpty()
     if (collectionsEmpty) {
         val empty = kind.emptyCopy()
         ContentState(
@@ -1108,7 +1141,9 @@ private fun TabletCollectionMasterDetail(state: TunesLinkUiState, actions: Table
             else -> 280.dp
         }
         Row(Modifier.fillMaxSize()) {
-        if (!singlePane || selectedCollection == null) Column(Modifier.width(masterWidth).fillMaxHeight()) {
+        if (!singlePane || selectedCollection == null) Column(
+            Modifier.width(masterWidth).fillMaxHeight().focusRequester(focusParking).focusTarget(),
+        ) {
             Text(
                 kind.tabletLabel(),
                 style = MaterialTheme.typography.headlineLarge,
@@ -1116,9 +1151,15 @@ private fun TabletCollectionMasterDetail(state: TunesLinkUiState, actions: Table
                 color = TunesLinkTheme.colors.primaryText,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp).semantics { heading() },
             )
+            if (browse.showsFilterField) {
+                LibraryFilterField(browse, actions.filter, focusParking,
+                    Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
+            }
             HorizontalDivider(color = TunesLinkTheme.colors.separator)
             when {
                 browse.collectionsCursor.isLoading && browse.collections.isEmpty() -> TabletProgress()
+                browse.collections.isEmpty() && !browse.collectionsCursor.isBusy &&
+                    browse.collectionsCursor.error == null -> NoFilterMatches(browse.collectionsFilter)
                 browse.collectionsCursor.error != null && browse.collections.isEmpty() -> ContentState(
                     stringResource(R.string.library_unavailable),
                     browse.collectionsCursor.error,

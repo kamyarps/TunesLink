@@ -42,7 +42,7 @@ From Android you can:
 
 - browse playlists, artists, albums, songs, and genres;
 - on phones, open an artist or genre to see its albums, then tap an album to see its songs;
-- search the iTunes library;
+- search the iTunes library, or filter a list of playlists, artists, albums, or genres by name;
 - view album artwork and the current track;
 - play, pause, skip, seek, and change the volume;
 - turn shuffle on or off;

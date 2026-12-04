@@ -223,5 +223,12 @@
     <string name="select_playlist_hint">Select a playlist to see its songs.</string>
     <string name="searching">Searching…</string>
     <string name="searching_detail">Looking through your iTunes library.</string>
+    <string name="filter_playlists">Filter playlists</string>
+    <string name="filter_artists">Filter artists</string>
+    <string name="filter_albums">Filter albums</string>
+    <string name="filter_genres">Filter genres</string>
+    <string name="clear_filter">Clear filter</string>
+    <string name="no_filter_matches">No matches</string>
+    <string name="no_filter_matches_detail">Nothing here matches “%1$s”.</string>
     <!-- end ui strings -->
 </resources>

@@ -149,6 +149,9 @@ internal class TunesLinkViewModel(
         viewModelScope.launch {
             editingQuery.committedSearchQueries().collectLatest { commitSearch(it) }
         }
+        viewModelScope.launch {
+            mutableState.committedBrowseFilters().collectLatest { commitBrowseFilter(it) }
+        }
         initializationRequest = repository.whenReady {
             val saved = repository.current()
             mutableState.update {
