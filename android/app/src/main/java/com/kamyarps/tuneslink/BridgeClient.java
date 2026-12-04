@@ -19,6 +19,7 @@ import java.net.InetAddress;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -124,6 +125,17 @@ class BridgeClient extends BridgeClientSupport {
         }
     }
 
+    /** Where the titles filed under {@link #label} begin in the whole sorted list. */
+    static final class LibrarySection {
+        final String label;
+        final int offset;
+
+        LibrarySection(String label, int offset) {
+            this.label = label;
+            this.offset = offset;
+        }
+    }
+
     static final class LibraryCollectionPage {
         final List<LibraryCollection> items;
         final int offset;
@@ -131,6 +143,8 @@ class BridgeClient extends BridgeClientSupport {
         final int total;
         final boolean hasMore;
         final String revision;
+        /** The index of the whole list, not only this page; empty when it has none. */
+        final List<LibrarySection> sections;
 
         LibraryCollectionPage(List<LibraryCollection> items, int offset, int limit, int total,
                               boolean hasMore) {
@@ -139,12 +153,18 @@ class BridgeClient extends BridgeClientSupport {
 
         LibraryCollectionPage(List<LibraryCollection> items, int offset, int limit, int total,
                               boolean hasMore, String revision) {
+            this(items, offset, limit, total, hasMore, revision, Collections.emptyList());
+        }
+
+        LibraryCollectionPage(List<LibraryCollection> items, int offset, int limit, int total,
+                              boolean hasMore, String revision, List<LibrarySection> sections) {
             this.items = items;
             this.offset = offset;
             this.limit = limit;
             this.total = total;
             this.hasMore = hasMore;
             this.revision = revision == null ? "" : revision;
+            this.sections = sections == null ? Collections.emptyList() : sections;
         }
     }
 
@@ -399,12 +419,47 @@ class BridgeClient extends BridgeClientSupport {
                         item.optString("artworkId", "")));
             }
         }
+        int total = Math.max(0, json.optInt("total", items.size()));
         return new LibraryCollectionPage(items,
                 Math.max(0, json.optInt("offset", 0)),
                 clamp(json.optInt("limit", requestedLimit), 1, 60),
-                Math.max(0, json.optInt("total", items.size())),
+                total,
                 json.optBoolean("hasMore", false),
-                json.optString("revision", ""));
+                json.optString("revision", ""),
+                parseSections(json.optJSONArray("sections"), total));
+    }
+
+    /** The most letters an index is shown with; a list with more is scrolled by position. */
+    static final int MAX_SECTIONS = 64;
+
+    /**
+     * Reads a list's letter index. One the phone could not jump through (a section past the end,
+     * out of order, or unlabelled) is dropped whole, so the list falls back to its position scroller.
+     */
+    static List<LibrarySection> parseSections(JSONArray array, int total) {
+        if (array == null || array.length() > MAX_SECTIONS) return Collections.emptyList();
+        List<LibrarySection> sections = new ArrayList<>(array.length());
+        for (int index = 0; index < array.length(); index++) {
+            JSONObject item = array.optJSONObject(index);
+            if (item == null) return Collections.emptyList();
+            sections.add(new LibrarySection(item.optString("label", ""), item.optInt("offset", -1)));
+        }
+        return checkedSections(sections, total);
+    }
+
+    /** {@code sections} as read, or none when the phone could not jump through every one. */
+    static List<LibrarySection> checkedSections(List<LibrarySection> sections, int total) {
+        if (sections.isEmpty() || sections.size() > MAX_SECTIONS) return Collections.emptyList();
+        int previous = -1;
+        for (LibrarySection section : sections) {
+            String label = section.label == null ? "" : section.label;
+            if (label.isBlank() || label.codePointCount(0, label.length()) > 2
+                    || section.offset <= previous || section.offset >= total) {
+                return Collections.emptyList();
+            }
+            previous = section.offset;
+        }
+        return Collections.unmodifiableList(new ArrayList<>(sections));
     }
 
     enum StreamStatus { DISCONNECTED, UNSUPPORTED, UNAUTHORIZED, IDENTITY_CHANGED }

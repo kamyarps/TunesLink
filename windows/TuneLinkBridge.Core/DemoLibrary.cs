@@ -104,7 +104,8 @@ internal static class DemoLibrary
         int safeLimit = Math.Clamp(limit, 1, 60);
         LibraryCollection[] page = all.Skip(safeOffset).Take(safeLimit).ToArray();
         return new LibraryCollectionPage(page, safeOffset, safeLimit, all.Length,
-            safeOffset + page.Length < all.Length, Revision(catalog));
+            safeOffset + page.Length < all.Length, Revision(catalog),
+            LibraryGrouping.Sections(all, ignoreLeadingArticle: kind != "playlists"));
     }
 
     public static bool TryGetCollectionTracks(IEnumerable<DemoTrack> tracks, string kind, string id,

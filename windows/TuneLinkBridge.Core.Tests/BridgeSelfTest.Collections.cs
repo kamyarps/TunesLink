@@ -30,6 +30,56 @@ internal static partial class BridgeSelfTest
             "scoped album search");
         Ensure(CollectionAlbums.Page(tracks, "", int.MaxValue, 60, "r1").Items.Count == 0,
             "scoped album offsets beyond the end are safe");
+        TestCollectionSections(tracks);
+    }
+
+    private static void TestCollectionSections(LibraryTrack[] tracks)
+    {
+        Ensure(LibraryGrouping.SectionLabel("The Beatles", ignoreLeadingArticle: true) == "B"
+            && LibraryGrouping.SectionLabel("The Beatles", ignoreLeadingArticle: false) == "T",
+            "a leading article is skipped only where the list sorts without it");
+        Ensure(LibraryGrouping.SectionLabel("éclair", true) == "E"
+            && LibraryGrouping.SectionLabel("Øresund", true) == "Ø"
+            && LibraryGrouping.SectionLabel("ß", true) == "ß",
+            "accented letters are filed under their base letter in upper case");
+        Ensure(LibraryGrouping.SectionLabel("99 Problems", true) == "#"
+            && LibraryGrouping.SectionLabel("(What's the Story)", true) == "#"
+            && LibraryGrouping.SectionLabel("  ", true) == "#"
+            && LibraryGrouping.SectionLabel(null, true) == "#"
+            && LibraryGrouping.SectionLabel("😀 Mood", true) == "#",
+            "titles starting with a digit, symbol, or nothing are filed under #");
+        Ensure(LibraryGrouping.SectionLabel("𝔄lpha", true) == "𝔄",
+            "a letter outside the basic plane is read whole");
+
+        LibraryCollection Named(string title) => new(title, title, "", 1, "");
+        string[] titles = ["Abba", "the Avalanches", "Æther", "Björk", "Blur", "10cc", "Zappa", "Air"];
+        LibraryCollection[] artists = titles.Select(Named).OrderBy(artist => artist.Title, LibraryGrouping.TitleOrder).ToArray();
+        IReadOnlyList<LibrarySection> sections = LibraryGrouping.Sections(artists, ignoreLeadingArticle: true);
+        Ensure(sections.Select(section => section.Label).Distinct().Count() == sections.Count
+            && sections.Zip(sections.Skip(1)).All(pair => pair.First.Offset < pair.Second.Offset),
+            "each letter is listed once, in the list's order");
+        Ensure(sections.All(section => LibraryGrouping.SectionLabel(artists[section.Offset].Title, true)
+                == section.Label),
+            "each section starts at a title filed under its letter");
+        Ensure(sections.Any(section => section.Label == "B"
+                && artists[section.Offset].Title == "Björk"),
+            "a section starts at its first title");
+        Ensure(LibraryGrouping.Sections([], true).Count == 0, "an empty list has no sections");
+
+        LibraryCollection[] ideographs = Enumerable.Range(0, LibraryGrouping.MaxSections + 1)
+            .Select(index => Named(char.ConvertFromUtf32(0x4E00 + index))).ToArray();
+        Ensure(LibraryGrouping.Sections(ideographs, false).Count == 0
+            && LibraryGrouping.Sections(ideographs[..LibraryGrouping.MaxSections], false).Count
+                == LibraryGrouping.MaxSections,
+            "a list with more letters than an index can show has no index");
+
+        LibraryCollectionPage albums = CollectionAlbums.Page(tracks, "", 60, 60, "r1");
+        Ensure(albums.Sections is [{ Label: "A", Offset: 0 }],
+            "every page of an artist's albums carries the index of the whole list");
+        LibraryCollectionPage demoPlaylists = DemoLibrary.GetCollections(
+            DemoLibrary.CreateGroupingTracks(), "playlists", "", 0, 40);
+        Ensure(demoPlaylists.Sections is [{ Label: "A", Offset: 0 }, { Label: "N", Offset: 1 }],
+            "playlists are indexed by their names");
     }
 
 }

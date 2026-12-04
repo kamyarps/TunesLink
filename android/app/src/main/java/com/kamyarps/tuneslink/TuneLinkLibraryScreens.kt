@@ -89,6 +89,16 @@ internal fun LibraryBrowseScreen(
         collectionsListState.scrollToItem(0)
     }
     val filterFocusParking = remember { FocusRequester() }
+    // Songs grouped under album headings are an artist's or genre's: short enough to scroll.
+    val fastScroll = !(showingTracks && groupTracksByAlbum) && showsFastScroller(browse.total)
+    val fastScrollBinding = rememberFastScroll(
+        identity = if (showingTracks) browseIdentity else browse.albumParent?.id ?: browse.kind?.name,
+        list = listState,
+        cursor = browse.visibleCursor,
+        rowCount = browse.itemCount(browse.visibleTarget),
+        leading = browse.visibleCursor.leadingItems(heading = true),
+        request = { viewModel.jumpBrowse(browse.visibleTarget, it) },
+    )
 
     // The container parks focus when the filter's input method is dismissed (see SearchScreen).
     Column(modifier.focusRequester(filterFocusParking).focusTarget().imePadding()) {
@@ -181,88 +191,99 @@ internal fun LibraryBrowseScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            else -> LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-            ) {
-                if (browse.visibleCursor.windowStart == 0) item(contentType = "count") {
-                    Text(
-                        if (showingTracks) {
-                            pluralStringResource(R.plurals.song_count, browse.total, browse.total)
-                        } else {
-                            libraryCountLabel(browse.kind, browse.total)
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TunesLinkTheme.colors.secondaryText,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-                if (browse.isLoadingPrevious) {
-                    item(contentType = "progress") { LibraryPageProgress() }
-                }
-                if (browse.visibleCursor.showsPreviousError) {
-                    item(key = "browse-previous-error", contentType = "error") {
-                        LibraryPageError(browseError) { viewModel.retryBrowse(browse.visibleTarget) }
+            else -> Box(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 12.dp, top = 4.dp, bottom = 4.dp,
+                        end = if (fastScroll) FastScrollerWidth else 12.dp),
+                ) {
+                    if (browse.visibleCursor.windowStart == 0) item(contentType = "count") {
+                        Text(
+                            if (showingTracks) {
+                                pluralStringResource(R.plurals.song_count, browse.total, browse.total)
+                            } else {
+                                libraryCountLabel(browse.kind, browse.total)
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TunesLinkTheme.colors.secondaryText,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
                     }
-                }
-                if (showingTracks && groupTracksByAlbum) {
-                    items(
-                        trackRows,
-                        key = LibraryBrowseRow::key,
-                        contentType = { row -> if (row is LibraryBrowseRow.AlbumHeading) "album-heading" else "track" },
-                    ) { row ->
-                        when (row) {
-                            is LibraryBrowseRow.AlbumHeading ->
-                                LibraryAlbumHeading(row, artworkSource)
-                            is LibraryBrowseRow.Song -> TrackRow(
-                                row.track,
+                    if (browse.isLoadingPrevious) {
+                        item(contentType = "progress") { LibraryPageProgress() }
+                    }
+                    if (browse.visibleCursor.showsPreviousError) {
+                        item(key = "browse-previous-error", contentType = "error") {
+                            LibraryPageError(browseError) { viewModel.retryBrowse(browse.visibleTarget) }
+                        }
+                    }
+                    if (showingTracks && groupTracksByAlbum) {
+                        items(
+                            trackRows,
+                            key = LibraryBrowseRow::key,
+                            contentType = { row -> if (row is LibraryBrowseRow.AlbumHeading) "album-heading" else "track" },
+                        ) { row ->
+                            when (row) {
+                                is LibraryBrowseRow.AlbumHeading ->
+                                    LibraryAlbumHeading(row, artworkSource)
+                                is LibraryBrowseRow.Song -> TrackRow(
+                                    row.track,
+                                    artworkSource,
+                                    enabled = state.playbackControlsEnabled,
+                                    pending = state.player.pending(PlaybackAction.PlayTrack) != null &&
+                                        state.player.trackId == row.track.id,
+                                    current = state.player.trackId == row.track.id,
+                                    playing = state.player.playing,
+                                    onClick = { viewModel.playTrack(row.track, browse.selectedCollection) },
+                                )
+                            }
+                        }
+                    } else if (showingTracks) {
+                        itemsIndexed(
+                            browse.tracks,
+                            key = { _, track -> track.id },
+                            contentType = { _, _ -> "track" },
+                        ) { _, track ->
+                            TrackRow(
+                                track,
                                 artworkSource,
                                 enabled = state.playbackControlsEnabled,
                                 pending = state.player.pending(PlaybackAction.PlayTrack) != null &&
-                                    state.player.trackId == row.track.id,
-                                current = state.player.trackId == row.track.id,
+                                    state.player.trackId == track.id,
+                                current = state.player.trackId == track.id,
                                 playing = state.player.playing,
-                                onClick = { viewModel.playTrack(row.track, browse.selectedCollection) },
+                                onClick = { viewModel.playTrack(track, browse.selectedCollection) },
                             )
                         }
-                    }
-                } else if (showingTracks) {
-                    itemsIndexed(
-                        browse.tracks,
-                        key = { _, track -> track.id },
-                        contentType = { _, _ -> "track" },
-                    ) { _, track ->
-                        TrackRow(
-                            track,
-                            artworkSource,
-                            enabled = state.playbackControlsEnabled,
-                            pending = state.player.pending(PlaybackAction.PlayTrack) != null &&
-                                state.player.trackId == track.id,
-                            current = state.player.trackId == track.id,
-                            playing = state.player.playing,
-                            onClick = { viewModel.playTrack(track, browse.selectedCollection) },
-                        )
-                    }
-                } else {
-                    itemsIndexed(
-                        browse.collections,
-                        key = { _, collection -> collection.id },
-                        contentType = { _, _ -> "collection" },
-                    ) { _, collection ->
-                        LibraryCollectionRow(collection, artworkSource) {
-                            viewModel.openPhoneLibraryCollection(collection,
-                                listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                    } else {
+                        itemsIndexed(
+                            browse.collections,
+                            key = { _, collection -> collection.id },
+                            contentType = { _, _ -> "collection" },
+                        ) { _, collection ->
+                            LibraryCollectionRow(collection, artworkSource) {
+                                viewModel.openPhoneLibraryCollection(collection,
+                                    listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                            }
                         }
                     }
-                }
-                if (browse.visibleCursor.showsTrailingError) {
-                    item(key = "browse-page-error", contentType = "error") {
-                        LibraryPageError(browseError) { viewModel.retryBrowse(browse.visibleTarget) }
+                    if (browse.visibleCursor.showsTrailingError) {
+                        item(key = "browse-page-error", contentType = "error") {
+                            LibraryPageError(browseError) { viewModel.retryBrowse(browse.visibleTarget) }
+                        }
+                    }
+                    if (browse.isLoadingMore) {
+                        item(contentType = "progress") { LibraryPageProgress() }
                     }
                 }
-                if (browse.isLoadingMore) {
-                    item(contentType = "progress") { LibraryPageProgress() }
+                if (fastScroll) {
+                    LibraryFastScroller(
+                        total = browse.total,
+                        sections = if (showingTracks) emptyList() else browse.collectionSections,
+                        position = fastScrollBinding.position,
+                        onJump = fastScrollBinding.jump,
+                    )
                 }
             }
         }

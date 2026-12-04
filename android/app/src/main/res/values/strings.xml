@@ -230,5 +230,8 @@
     <string name="clear_filter">Clear filter</string>
     <string name="no_filter_matches">No matches</string>
     <string name="no_filter_matches_detail">Nothing here matches “%1$s”.</string>
+    <string name="fast_scroll_index">Jump to letter</string>
+    <string name="fast_scroll_position">Scroll position</string>
+    <string name="fast_scroll_position_state">%1$d of %2$d</string>
     <!-- end ui strings -->
 </resources>

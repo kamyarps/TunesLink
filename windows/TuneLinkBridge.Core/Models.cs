@@ -42,13 +42,21 @@ internal sealed record LibraryCollection(
     int TrackCount,
     string ArtworkId);
 
+/// <summary>Where the titles starting with <see cref="Label"/> begin in a sorted list.</summary>
+internal sealed record LibrarySection(string Label, int Offset);
+
+/// <summary>
+/// One page of a list of collections. <see cref="Sections"/> indexes the whole list, not only
+/// this page, so a phone can jump to a letter; it is empty when the list cannot be indexed.
+/// </summary>
 internal sealed record LibraryCollectionPage(
     IReadOnlyList<LibraryCollection> Items,
     int Offset,
     int Limit,
     int Total,
     bool HasMore,
-    string Revision = "");
+    string Revision = "",
+    IReadOnlyList<LibrarySection>? Sections = null);
 
 internal sealed record PlayerCommand(string Command, double? Value);
 

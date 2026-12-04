@@ -1079,7 +1079,9 @@ internal sealed partial class ItunesController : IMediaController
         if (term.Length > 0)
             filtered = filtered.Where(item => LibraryGrouping.Matches(item.Title, term)
                 || LibraryGrouping.Matches(item.Subtitle, term));
-        return PageCollections(filtered.ToArray(), offset, limit, snapshot.Revision);
+        LibraryCollection[] collections = filtered.ToArray();
+        return PageCollections(collections, offset, limit, snapshot.Revision,
+            LibraryGrouping.Sections(collections, ignoreLeadingArticle: true));
     }
 
     private static void AddCollection(Dictionary<string, CollectionAccumulator> groups,
@@ -1166,7 +1168,8 @@ internal sealed partial class ItunesController : IMediaController
             LibraryCollection[] ordered = [.. items
                 .OrderBy(item => item.Title, LibraryGrouping.NameOrder)
                 .ThenBy(item => item.Id, StringComparer.Ordinal)];
-            return PageCollections(ordered, offset, limit, CollectionRevision(ordered));
+            return PageCollections(ordered, offset, limit, CollectionRevision(ordered),
+                LibraryGrouping.Sections(ordered, ignoreLeadingArticle: false));
         }
         finally
         {
@@ -1338,13 +1341,14 @@ internal sealed partial class ItunesController : IMediaController
         excluded is { Count: > 0 } && excluded.Contains(ReadInt(track, "TrackDatabaseID"));
 
     private static LibraryCollectionPage PageCollections(
-        LibraryCollection[] collections, int offset, int limit, string revision = "")
+        LibraryCollection[] collections, int offset, int limit, string revision,
+        IReadOnlyList<LibrarySection> sections)
     {
         int safeLimit = Math.Clamp(limit, 1, 60);
         int safeOffset = Math.Clamp(offset, 0, collections.Length);
         LibraryCollection[] page = collections.Skip(safeOffset).Take(safeLimit).ToArray();
         return new LibraryCollectionPage(page, safeOffset, safeLimit, collections.Length,
-            safeOffset + page.Length < collections.Length, revision);
+            safeOffset + page.Length < collections.Length, revision, sections);
     }
 
     private LibrarySnapshot? CurrentLibrarySnapshot() => librarySnapshot is { ValidatedAt: { } } snapshot

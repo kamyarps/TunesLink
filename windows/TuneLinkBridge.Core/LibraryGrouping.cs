@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Globalization;
+using System.Text;
 
 namespace TunesLinkBridge;
 
@@ -40,6 +42,49 @@ internal static class LibraryGrouping
         int result = Collation.Compare(left, right, ListenerOptions);
         return result != 0 ? result : StringComparer.OrdinalIgnoreCase.Compare(left, right);
     });
+
+    /// <summary>
+    /// More letters than an index can usefully show, as in a library titled mostly in
+    /// ideographs. Such a list gets no index; the phone scrolls it by position instead.
+    /// </summary>
+    internal const int MaxSections = 64;
+
+    /// <summary>
+    /// Indexes a list sorted by <see cref="TitleOrder"/> (<paramref name="ignoreLeadingArticle"/>)
+    /// or <see cref="NameOrder"/> by the letter each title is filed under. A letter is listed once,
+    /// at its first title, so a title the collation files among another letter's (such as "Æ"
+    /// among the A's) cannot split a section.
+    /// </summary>
+    internal static IReadOnlyList<LibrarySection> Sections(IReadOnlyList<LibraryCollection> sorted,
+        bool ignoreLeadingArticle)
+    {
+        List<LibrarySection> sections = [];
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        for (int index = 0; index < sorted.Count; index++)
+        {
+            string label = SectionLabel(sorted[index].Title, ignoreLeadingArticle);
+            if (!seen.Add(label)) continue;
+            if (sections.Count == MaxSections) return [];
+            sections.Add(new LibrarySection(label, index));
+        }
+        return sections;
+    }
+
+    /// <summary>
+    /// The letter a title is filed under: its first letter without accents, in upper case, after
+    /// a leading "The " when the list ignores it. Titles starting with a digit or symbol are
+    /// filed under "#".
+    /// </summary>
+    internal static string SectionLabel(string? title, bool ignoreLeadingArticle)
+    {
+        string text = (ignoreLeadingArticle ? WithoutLeadingArticle(title) : title ?? "").TrimStart();
+        if (text.Length == 0) return "#";
+        string first = StringInfo.GetNextTextElement(text).Normalize(NormalizationForm.FormD);
+        return Rune.DecodeFromUtf16(first, out Rune letter, out _) == OperationStatus.Done
+            && Rune.IsLetter(letter)
+            ? Rune.ToUpperInvariant(letter).ToString()
+            : "#";
+    }
 
     internal static bool Matches(string text, string term) =>
         term.Length == 0 || Collation.IndexOf(text, term, ListenerOptions) >= 0;

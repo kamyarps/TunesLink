@@ -155,6 +155,9 @@ internal data class LibraryPageCursor(
         get() = error != null && !showsPreviousError
 }
 
+/** Where the titles filed under [label] begin in the whole list of collections. */
+internal data class LibrarySectionUiState(val label: String, val offset: Int)
+
 internal data class LibraryBrowseUiState(
     val kind: LibraryBrowseKind? = null,
     val selectedCollection: SelectedLibraryCollection? = null,
@@ -170,6 +173,8 @@ internal data class LibraryBrowseUiState(
     val filterText: String = "",
     /** The filter [collections] were loaded with; trails [filterText] while typing settles. */
     val collectionsFilter: String = "",
+    /** The letter index of the whole list of collections; empty when the computer sent none. */
+    val collectionSections: List<LibrarySectionUiState> = emptyList(),
 ) {
     val canNavigateUp: Boolean get() = kind != null
     /** Artists, albums, genres, and playlists can be narrowed; Songs is what Search is for. */

@@ -268,6 +268,29 @@ internal fun TunesLinkViewModel.retryBrowse(target: LibraryBrowseTarget) {
         TunesLinkViewModel.PAGE_SIZE, cursor.copy(isLoading = true, error = null))
 }
 
+/**
+ * Brings the rows around [offset] into the window, for a fast-scroller position outside it. The
+ * page starts a few rows before [offset] so the row lands with context above it, and replaces the
+ * window so whatever was loading for the old position is dropped.
+ */
+internal fun TunesLinkViewModel.jumpBrowse(target: LibraryBrowseTarget, offset: Int) {
+    val browse = mutableState.value.browse
+    val kind = browse.kind ?: return
+    val cursor = browse.cursor(target)
+    if (offset !in 0 until cursor.total) return
+    val start = browseJumpStart(offset, cursor.total)
+    if (target == LibraryBrowseTarget.Collections) browseCollectionsGeneration++
+    else browseTracksGeneration++
+    requestBrowsePage(target, kind, browse.selectedCollection, start, TunesLinkViewModel.PAGE_SIZE,
+        cursor.copy(isLoading = true, isLoadingMore = false, isLoadingPrevious = false, error = null),
+        replace = true)
+}
+
+internal fun browseJumpStart(offset: Int, total: Int): Int =
+    (offset - BROWSE_JUMP_LEAD).coerceAtMost(total - TunesLinkViewModel.PAGE_SIZE).coerceAtLeast(0)
+
+private const val BROWSE_JUMP_LEAD = 8
+
 internal fun TunesLinkViewModel.restoreBrowseAfterReconnect() {
     browseCollectionsRequest.cancel()
     browseTracksRequest.cancel()
@@ -299,6 +322,7 @@ private fun TunesLinkViewModel.requestBrowsePage(
     offset: Int,
     limit: Int,
     cursor: LibraryPageCursor,
+    replace: Boolean = false,
 ) {
     mutableState.update { it.copy(browse = it.browse.withCursor(target, cursor)) }
     if (target == LibraryBrowseTarget.Collections) {
@@ -308,7 +332,7 @@ private fun TunesLinkViewModel.requestBrowsePage(
         browseCollectionsRequest = repository.getCollections(
             parent?.kind?.wireValue ?: kind.wireValue, parent?.id.orEmpty(), browse.collectionsFilter,
             offset, limit,
-            browseCollectionsResult(browseCollectionsGeneration, replace = false, requestedOffset = offset),
+            browseCollectionsResult(browseCollectionsGeneration, replace, requestedOffset = offset),
         )
         return
     }
@@ -316,11 +340,11 @@ private fun TunesLinkViewModel.requestBrowsePage(
     browseTracksRequest = if (selected != null) {
         repository.getCollectionTracks(
             kind.wireValue, selected.id, "", offset, limit,
-            browseTracksResult(browseTracksGeneration, replace = false, requestedOffset = offset),
+            browseTracksResult(browseTracksGeneration, replace, requestedOffset = offset),
         )
     } else {
         repository.getLibrary("", offset, limit,
-            browseTracksResult(browseTracksGeneration, replace = false, requestedOffset = offset))
+            browseTracksResult(browseTracksGeneration, replace, requestedOffset = offset))
     }
 }
 
@@ -600,6 +624,7 @@ internal fun TunesLinkViewModel.browseCollectionsResult(generation: Int, replace
                                 cursor, window, value.total, value.revision,
                                 state.browse.collections.isEmpty(),
                             ),
+                            collectionSections = value.uiSections(),
                         ),
                     )
                 }
@@ -620,6 +645,7 @@ internal fun TunesLinkViewModel.browseCollectionsResult(generation: Int, replace
                         collectionsCursor = settledCursor(
                             cursor, window, value.total, value.revision, replaced,
                         ),
+                        collectionSections = value.uiSections(),
                     ),
                 )
             }
@@ -813,6 +839,9 @@ internal fun <T> provisionalCursor(
     hasMore = window.startOffset + window.items.size < total,
     hasPrevious = window.startOffset > 0,
 )
+
+private fun BridgeClient.LibraryCollectionPage.uiSections(): List<LibrarySectionUiState> =
+    sections.map { LibrarySectionUiState(it.label, it.offset) }
 
 /** Blank wire titles are shown with the localized "Untitled". */
 private val TunesLinkViewModel.untitled: () -> String get() = { localizedString(R.string.untitled) }

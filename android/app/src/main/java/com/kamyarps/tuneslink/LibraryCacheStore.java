@@ -238,6 +238,14 @@ final class LibraryCacheStore implements AutoCloseable {
             items.put(item);
         }
         json.put("items", items);
+        JSONArray sections = new JSONArray();
+        for (BridgeClient.LibrarySection section : page.sections) {
+            JSONObject item = new JSONObject();
+            item.put("label", section.label);
+            item.put("offset", section.offset);
+            sections.put(item);
+        }
+        json.put("sections", sections);
         return json;
     }
 

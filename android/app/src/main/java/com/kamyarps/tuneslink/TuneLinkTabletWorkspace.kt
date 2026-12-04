@@ -111,6 +111,7 @@ private class TabletLibraryActions(
     val retry: (LibraryBrowseTarget) -> Unit,
     val playTrack: (TrackUiState, SelectedLibraryCollection?) -> Unit,
     val filter: (String) -> Unit,
+    val jump: (LibraryBrowseTarget, Int) -> Unit,
 )
 
 private class TabletSearchActions(
@@ -143,6 +144,7 @@ internal fun TabletTunesWorkspace(
             retry = { viewModel.retryBrowse(it) },
             playTrack = { track, collection -> viewModel.playTrack(track, collection) },
             filter = { viewModel.updateBrowseFilter(it) },
+            jump = { target, offset -> viewModel.jumpBrowse(target, offset) },
         )
     }
     val searchActions = remember(viewModel) {
@@ -696,6 +698,7 @@ private fun TabletLibraryPane(state: TunesLinkUiState, actions: TabletLibraryAct
             onPlayTrack = actions.playTrack,
             onRetry = { actions.openKind(LibraryBrowseKind.Songs) },
             emptyCopy = LibraryBrowseKind.Songs.emptyCopy(),
+            onJump = { actions.jump(LibraryBrowseTarget.Tracks, it) },
         )
         LibraryBrowseKind.Artists,
         LibraryBrowseKind.Genres,
@@ -784,12 +787,25 @@ private fun TabletAlbumsContent(
                     ((selectedIndex / columnCount) + 1) * columnCount - 1,
                 )
             } else -1
+            val fastScroll = showsFastScroller(browse.collectionsCursor.total)
+            val fastScrollBinding = rememberFastScroll(
+                identity = browse.albumParent?.id,
+                cursor = browse.collectionsCursor,
+                rowCount = browse.collections.size,
+                leading = browse.collectionsCursor.leadingItems(heading = true),
+                firstVisibleItem = { gridState.firstVisibleItemIndex },
+                scrollTo = { gridState.scrollToItem(it) },
+                request = { actions.jump(LibraryBrowseTarget.Collections, it) },
+                // The opened album's songs follow the last card of its row.
+                extraBefore = { index -> if (detailAfterIndex in 0 until index) 1 else 0 },
+            )
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columnCount),
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = contentPadding, top = gridTop ?: contentPadding,
-                    end = contentPadding, bottom = contentPadding + LocalWorkspaceBottomInset.current),
+                    end = if (fastScroll) FastScrollerWidth + 8.dp else contentPadding,
+                    bottom = contentPadding + LocalWorkspaceBottomInset.current),
                 horizontalArrangement = Arrangement.spacedBy(if (compactHeight) 12.dp else 18.dp),
                 verticalArrangement = Arrangement.spacedBy(if (compactHeight) 12.dp else 20.dp),
             ) {
@@ -897,6 +913,12 @@ private fun TabletAlbumsContent(
                         TabletProgress()
                     }
                 }
+            }
+            if (fastScroll) {
+                LibraryFastScroller(browse.collectionsCursor.total, browse.collectionSections,
+                    fastScrollBinding.position, fastScrollBinding.jump,
+                    Modifier.padding(top = gridTop ?: contentPadding,
+                        bottom = LocalWorkspaceBottomInset.current))
             }
         }
     }
@@ -1116,6 +1138,10 @@ private fun TabletCollectionMasterDetail(state: TunesLinkUiState, actions: Table
         onPrevious = { actions.loadPrevious(LibraryBrowseTarget.Collections) },
         onNext = { actions.loadMore(LibraryBrowseTarget.Collections) })
     ScrollToTopWhenFiltered(kind, browse.collectionsFilter) { listState.scrollToItem(0) }
+    val fastScroll = showsFastScroller(browse.collectionsCursor.total)
+    val fastScrollBinding = rememberFastScroll(kind, listState, browse.collectionsCursor,
+        browse.collections.size, browse.collectionsCursor.leadingItems(heading = false),
+        request = { actions.jump(LibraryBrowseTarget.Collections, it) })
     val focusParking = remember { FocusRequester() }
     val collectionsEmpty = browse.collections.isEmpty() && !browse.collectionsCursor.isBusy &&
         browse.collectionsCursor.error == null && browse.collectionsFilter.isEmpty()
@@ -1166,36 +1192,44 @@ private fun TabletCollectionMasterDetail(state: TunesLinkUiState, actions: Table
                     onRetry = { actions.openKind(kind) },
                     modifier = Modifier.fillMaxSize(),
                 )
-                else -> LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 8.dp,
-                        bottom = 8.dp + LocalWorkspaceBottomInset.current),
-                ) {
-                    if (browse.collectionsCursor.isLoadingPrevious) item(contentType = "progress") { TabletProgress() }
-                    if (browse.collectionsCursor.showsPreviousError) {
-                        item(key = "collections-previous-error", contentType = "error") {
-                            LibraryPageError(browse.collectionsCursor.error) {
-                                actions.retry(LibraryBrowseTarget.Collections)
+                else -> Box(Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 8.dp,
+                            end = if (fastScroll) FastScrollerWidth else 0.dp,
+                            bottom = 8.dp + LocalWorkspaceBottomInset.current),
+                    ) {
+                        if (browse.collectionsCursor.isLoadingPrevious) item(contentType = "progress") { TabletProgress() }
+                        if (browse.collectionsCursor.showsPreviousError) {
+                            item(key = "collections-previous-error", contentType = "error") {
+                                LibraryPageError(browse.collectionsCursor.error) {
+                                    actions.retry(LibraryBrowseTarget.Collections)
+                                }
                             }
                         }
-                    }
-                    items(browse.collections, key = { it.id }, contentType = { "collection" }) { collection ->
-                        TabletCollectionListRow(
-                            collection = collection,
-                            selected = browse.selectedCollection?.id == collection.id,
-                            artworkSource = actions.artwork,
-                            onClick = { actions.openCollection(collection) },
-                        )
-                    }
-                    if (browse.collectionsCursor.showsTrailingError) {
-                        item(key = "collections-page-error", contentType = "error") {
-                            LibraryPageError(browse.collectionsCursor.error) {
-                                actions.retry(LibraryBrowseTarget.Collections)
+                        items(browse.collections, key = { it.id }, contentType = { "collection" }) { collection ->
+                            TabletCollectionListRow(
+                                collection = collection,
+                                selected = browse.selectedCollection?.id == collection.id,
+                                artworkSource = actions.artwork,
+                                onClick = { actions.openCollection(collection) },
+                            )
+                        }
+                        if (browse.collectionsCursor.showsTrailingError) {
+                            item(key = "collections-page-error", contentType = "error") {
+                                LibraryPageError(browse.collectionsCursor.error) {
+                                    actions.retry(LibraryBrowseTarget.Collections)
+                                }
                             }
                         }
+                        if (browse.collectionsCursor.isLoadingMore) item(contentType = "progress") { TabletProgress() }
                     }
-                    if (browse.collectionsCursor.isLoadingMore) item(contentType = "progress") { TabletProgress() }
+                    if (fastScroll) {
+                        LibraryFastScroller(browse.collectionsCursor.total, browse.collectionSections,
+                            fastScrollBinding.position, fastScrollBinding.jump,
+                            Modifier.padding(bottom = LocalWorkspaceBottomInset.current))
+                    }
                 }
             }
         }
@@ -1246,6 +1280,7 @@ private fun TabletCollectionMasterDetail(state: TunesLinkUiState, actions: Table
                     onPlayTrack = actions.playTrack,
                     collection = selected,
                     emptyCopy = LibraryEmptyCopy(R.string.no_songs, R.string.no_songs_detail),
+                    onJump = { actions.jump(LibraryBrowseTarget.Tracks, it) },
                 )
                 else -> TabletGroupedCollectionDetail(selected, state, actions)
             }
@@ -1441,9 +1476,14 @@ private fun TabletSongsPane(
     countPlural: Int = R.plurals.song_count,
     /** Only an album's songs are numbered by track; any other list counts its rows. */
     numberByTrack: Boolean = false,
+    /** Brings a song outside the loaded rows into view; null where no fast scroller is offered. */
+    onJump: ((Int) -> Unit)? = null,
 ) {
     val listState = key(listIdentity) { rememberLazyListState() }
     LibraryPagination(listState, cursor, onLoadPrevious, onLoadMore)
+    val fastScroll = onJump != null && showsFastScroller(cursor.total)
+    val fastScrollBinding = rememberFastScroll(listIdentity, listState, cursor, tracks.size,
+        cursor.leadingItems(heading = false), request = { onJump?.invoke(it) })
     val error = cursor.error
     val currentTrackId = player.trackId
     val playing = player.playing
@@ -1477,42 +1517,53 @@ private fun TabletSongsPane(
                         TabletSongTableHeader(showFullColumns)
                     }
                 }
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(
-                        start = if (showFullColumns) 20.dp else 12.dp,
-                        top = 16.dp,
-                        end = if (showFullColumns) 20.dp else 12.dp,
-                        bottom = 16.dp + LocalWorkspaceBottomInset.current,
-                    ),
-                ) {
-                    if (cursor.isLoadingPrevious) item(contentType = "progress") { TabletProgress() }
-                    if (cursor.showsPreviousError) item(key = "songs-previous-error", contentType = "error") {
-                        LibraryPageError(error, onRetry)
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = if (showFullColumns) 20.dp else 12.dp,
+                            top = 16.dp,
+                            end = when {
+                                fastScroll -> FastScrollerWidth
+                                showFullColumns -> 20.dp
+                                else -> 12.dp
+                            },
+                            bottom = 16.dp + LocalWorkspaceBottomInset.current,
+                        ),
+                    ) {
+                        if (cursor.isLoadingPrevious) item(contentType = "progress") { TabletProgress() }
+                        if (cursor.showsPreviousError) item(key = "songs-previous-error", contentType = "error") {
+                            LibraryPageError(error, onRetry)
+                        }
+                        itemsIndexed(
+                            tracks,
+                            key = { _, track -> track.id },
+                            contentType = { _, _ -> "track" },
+                        ) { index, track ->
+                            TabletTrackRow(
+                                track = track,
+                                position = track.trackNumber.takeIf { numberByTrack && it > 0 }
+                                    ?: (cursor.windowStart + index + 1),
+                                current = currentTrackId == track.id,
+                                playing = playing,
+                                enabled = enabled,
+                                onPlay = { onPlayTrack(track, collection) },
+                                showColumns = showFullColumns,
+                                showMetadataUnderTitle = showHeading && !showFullColumns,
+                                striped = index % 2 == 1,
+                            )
+                        }
+                        if (cursor.showsTrailingError) {
+                            item(key = "songs-page-error", contentType = "error") { LibraryPageError(error, onRetry) }
+                        }
+                        if (cursor.isLoadingMore || cursor.isLoading) item(contentType = "progress") { TabletProgress() }
                     }
-                    itemsIndexed(
-                        tracks,
-                        key = { _, track -> track.id },
-                        contentType = { _, _ -> "track" },
-                    ) { index, track ->
-                        TabletTrackRow(
-                            track = track,
-                            position = track.trackNumber.takeIf { numberByTrack && it > 0 }
-                                ?: (cursor.windowStart + index + 1),
-                            current = currentTrackId == track.id,
-                            playing = playing,
-                            enabled = enabled,
-                            onPlay = { onPlayTrack(track, collection) },
-                            showColumns = showFullColumns,
-                            showMetadataUnderTitle = showHeading && !showFullColumns,
-                            striped = index % 2 == 1,
-                        )
+                    if (fastScroll) {
+                        LibraryFastScroller(cursor.total, emptyList(), fastScrollBinding.position,
+                            fastScrollBinding.jump,
+                            Modifier.padding(bottom = LocalWorkspaceBottomInset.current))
                     }
-                    if (cursor.showsTrailingError) {
-                        item(key = "songs-page-error", contentType = "error") { LibraryPageError(error, onRetry) }
-                    }
-                    if (cursor.isLoadingMore || cursor.isLoading) item(contentType = "progress") { TabletProgress() }
                 }
             }
         }

@@ -26,7 +26,8 @@ internal static class CollectionAlbums
         int start = Math.Clamp(offset, 0, albums.Length);
         int size = Math.Clamp(limit, 1, 60);
         LibraryCollection[] page = albums.Skip(start).Take(size).ToArray();
-        return new(page, start, size, albums.Length, start + page.Length < albums.Length, revision);
+        return new(page, start, size, albums.Length, start + page.Length < albums.Length, revision,
+            LibraryGrouping.Sections(albums, ignoreLeadingArticle: true));
     }
 
     // The demo/test controllers use this fallback; iTunes groups its in-memory snapshot directly.
