@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,7 +47,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import java.text.NumberFormat
 import kotlin.math.roundToInt
 
 /** Lists shorter than this scroll comfortably by hand and get no fast scroller. */
@@ -54,6 +59,13 @@ internal const val FAST_SCROLL_MIN_ROWS = 50
 
 /** How wide the fast scroller is; a list leaves this much room at its end for it. */
 internal val FastScrollerWidth: Dp = 28.dp
+
+/**
+ * How often a position drag moves the list while the finger is down. A row outside the loaded
+ * window costs a page request, so the list follows at most this often, and lands where the finger
+ * stops or lifts.
+ */
+internal const val FAST_SCROLL_LIVE_INTERVAL_MS = 100L
 
 private val LetterSlot = 16.dp
 private val ThumbHeight = 44.dp
@@ -104,8 +116,9 @@ internal fun fastScrollLabels(sections: List<LibrarySectionUiState>, slots: Int)
 
 /**
  * Scrolls a long windowed list straight to a position. With [sections] it is a letter index; a
- * list without them (songs, which are in library order) gets a thumb for its position that jumps
- * where it is let go. [position] is the absolute offset of the first row on screen.
+ * list without them (songs, which are in library order) gets a thumb for its position. Either way
+ * the list follows the finger, and a bubble says where it is: the letter, or the row number.
+ * [position] is the absolute offset of the first row on screen.
  *
  * Only the narrow strip at the end takes touches; the letter shown while dragging is drawn over
  * the list without blocking it. TalkBack sees an adjustable control, not a button per letter.
@@ -125,6 +138,10 @@ internal fun LibraryFastScroller(
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
     var dragSection by remember { mutableIntStateOf(-1) }
+    // The row a position drag is over, and the last one the list was sent to.
+    var dragOffset by remember { mutableIntStateOf(-1) }
+    var jumpedOffset by remember { mutableIntStateOf(-1) }
+    val numbers = remember { NumberFormat.getIntegerInstance() }
     val currentSection = if (lettered) {
         if (dragging && dragSection >= 0) dragSection else sectionIndexAt(sections, position)
     } else -1
@@ -132,6 +149,22 @@ internal fun LibraryFastScroller(
     val positionLabel = stringResource(R.string.fast_scroll_position)
     val positionState = stringResource(R.string.fast_scroll_position_state,
         (position + 1).coerceIn(1, total), total)
+
+    // Follows a position drag at most every FAST_SCROLL_LIVE_INTERVAL_MS, always ending on the
+    // latest row: the flow keeps only the newest value while a jump's interval runs.
+    LaunchedEffect(lettered) {
+        if (lettered) return@LaunchedEffect
+        snapshotFlow { dragOffset }
+            .filter { it >= 0 }
+            .conflate()
+            .collect { offset ->
+                if (offset != jumpedOffset) {
+                    jumpedOffset = offset
+                    jump(offset)
+                    delay(FAST_SCROLL_LIVE_INTERVAL_MS)
+                }
+            }
+    }
 
     Box(modifier.fillMaxSize()) {
         if (dragging && lettered && dragSection >= 0) {
@@ -148,6 +181,28 @@ internal fun LibraryFastScroller(
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = TunesLinkTheme.colors.primaryText,
+                )
+            }
+        }
+        if (dragging && !lettered && dragOffset >= 0) {
+            Column(
+                Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(TunesLinkTheme.colors.raisedSurface)
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    numbers.format(dragOffset + 1),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TunesLinkTheme.colors.primaryText,
+                )
+                Text(
+                    stringResource(R.string.fast_scroll_position_of, numbers.format(total)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TunesLinkTheme.colors.secondaryText,
                 )
             }
         }
@@ -183,7 +238,10 @@ internal fun LibraryFastScroller(
                     fun fractionOf(y: Float) = if (size.height == 0) 0f else (y / size.height).coerceIn(0f, 1f)
                     fun touch(y: Float) {
                         dragFraction = fractionOf(y)
-                        if (!lettered) return
+                        if (!lettered) {
+                            dragOffset = fastScrollOffsetAt(dragFraction, total)
+                            return
+                        }
                         val section = fastScrollSectionAt(dragFraction, sections.size)
                         if (section == dragSection) return
                         dragSection = section
@@ -195,6 +253,7 @@ internal fun LibraryFastScroller(
                         down.consume()
                         dragging = true
                         dragSection = -1
+                        jumpedOffset = -1
                         touch(down.position.y)
                         var lastY = down.position.y
                         while (true) {
@@ -204,9 +263,17 @@ internal fun LibraryFastScroller(
                             lastY = change.position.y
                             touch(lastY)
                         }
-                        if (!lettered) jump(fastScrollOffsetAt(fractionOf(lastY), total))
+                        if (!lettered) {
+                            // Land exactly where the finger lifted, even inside the interval.
+                            val offset = fastScrollOffsetAt(fractionOf(lastY), total)
+                            if (offset != jumpedOffset) {
+                                jumpedOffset = offset
+                                jump(offset)
+                            }
+                        }
                         dragging = false
                         dragSection = -1
+                        dragOffset = -1
                     }
                 },
         ) {
