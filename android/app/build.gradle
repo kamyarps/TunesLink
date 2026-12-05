@@ -47,8 +47,8 @@ android {
         applicationId = "com.kamyarps.tuneslink"
         minSdk = 23
         targetSdk = requiredTargetSdk
-        versionCode = 17
-        versionName = "1.2.9"
+        versionCode = 16
+        versionName = "1.2.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
