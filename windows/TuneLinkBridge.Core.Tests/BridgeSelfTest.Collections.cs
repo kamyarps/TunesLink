@@ -50,6 +50,14 @@ internal static partial class BridgeSelfTest
             "titles starting with a digit, symbol, or nothing are filed under #");
         Ensure(LibraryGrouping.SectionLabel("𝔄lpha", true) == "𝔄",
             "a letter outside the basic plane is read whole");
+        Ensure(LibraryGrouping.SectionLabel("étude", true) == "E",
+            "a decomposed accent is filed under its base letter");
+        // A tag iTunes read in the wrong UTF-16 byte order starts with the noncharacter U+FFFE,
+        // which string.Normalize rejects.
+        Ensure(LibraryGrouping.SectionLabel("￾倀攀", true) == "#"
+            && LibraryGrouping.SectionLabel("\uD800abc", true) == "#"
+            && LibraryGrouping.SectionLabel("\uDC00", false) == "#",
+            "a title in the wrong byte order or with a lone surrogate is filed under # without throwing");
 
         LibraryCollection Named(string title) => new(title, title, "", 1, "");
         string[] titles = ["Abba", "the Avalanches", "Æther", "Björk", "Blur", "10cc", "Zappa", "Air"];
@@ -65,6 +73,14 @@ internal static partial class BridgeSelfTest
                 && artists[section.Offset].Title == "Björk"),
             "a section starts at its first title");
         Ensure(LibraryGrouping.Sections([], true).Count == 0, "an empty list has no sections");
+
+        string[] genreTitles = ["Jazz", "Pop", "￾縀", "Rock"];
+        string[] genreLetters = ["J", "P", "R"];
+        LibraryCollection[] genres = genreTitles.Select(Named)
+            .OrderBy(genre => genre.Title, LibraryGrouping.TitleOrder).ToArray();
+        IReadOnlyList<LibrarySection> genreSections = LibraryGrouping.Sections(genres, true);
+        Ensure(genreLetters.All(letter => genreSections.Any(section => section.Label == letter)),
+            "a malformed title does not stop the rest of the list from being indexed");
 
         LibraryCollection[] ideographs = Enumerable.Range(0, LibraryGrouping.MaxSections + 1)
             .Select(index => Named(char.ConvertFromUtf32(0x4E00 + index))).ToArray();

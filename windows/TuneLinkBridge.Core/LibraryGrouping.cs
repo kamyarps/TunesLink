@@ -79,7 +79,12 @@ internal static class LibraryGrouping
     {
         string text = (ignoreLeadingArticle ? WithoutLeadingArticle(title) : title ?? "").TrimStart();
         if (text.Length == 0) return "#";
-        string first = StringInfo.GetNextTextElement(text).Normalize(NormalizationForm.FormD);
+        // Normalize only a first scalar that is a letter. Normalize throws on a noncharacter,
+        // such as the U+FFFE a tag written in the wrong UTF-16 byte order starts with, and one
+        // malformed title must not fail the whole list.
+        if (Rune.DecodeFromUtf16(text, out Rune raw, out _) != OperationStatus.Done
+            || !Rune.IsLetter(raw)) return "#";
+        string first = raw.ToString().Normalize(NormalizationForm.FormD);
         return Rune.DecodeFromUtf16(first, out Rune letter, out _) == OperationStatus.Done
             && Rune.IsLetter(letter)
             ? Rune.ToUpperInvariant(letter).ToString()
