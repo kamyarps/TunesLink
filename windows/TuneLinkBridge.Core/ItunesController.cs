@@ -637,6 +637,9 @@ internal sealed partial class ItunesController : IMediaController
         return itunes;
     }
 
+    /// <summary>Whether iTunes is open, without connecting to it.</summary>
+    internal static bool IsItunesRunning() => RunningItunesProcesses().Length > 0;
+
     private static ItunesProcess[] RunningItunesProcesses()
     {
         System.Diagnostics.Process[] processes =

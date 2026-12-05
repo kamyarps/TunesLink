@@ -234,6 +234,12 @@ capture "playlist-tracks"
 wait_node text "Night Drive" >/dev/null
 "$adb_command" shell input keyevent 4
 wait_node text "Browse Library" >/dev/null
+# The demo song has played long enough by now to be in the computer's listening history.
+tap_node text "History"
+wait_node text "Today" >/dev/null
+capture "listening-history"
+"$adb_command" shell input keyevent 4
+wait_node text "Browse Library" >/dev/null
 tap_node text "Songs"
 wait_node text "Golden Static" >/dev/null
 # Eighty-three songs are enough for the position scroller beside the list.

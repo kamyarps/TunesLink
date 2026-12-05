@@ -24,6 +24,8 @@ internal static partial class BridgeSelfTest
             Console.WriteLine("self-test:cache-and-availability");
             await TestCacheAndAvailabilityAsync(directory);
             TestCollectionBrowsing();
+            Console.WriteLine("self-test:listening-history");
+            await TestListeningHistoryAsync(directory);
             await TestPlaybackQueuesAsync(directory);
             Console.WriteLine("self-test:media-and-protocol");
             await TestMediaAndProtocolAsync(directory);
@@ -42,7 +44,7 @@ internal static partial class BridgeSelfTest
             BridgeSecurity security = new(directory, "123456");
             using BridgeTlsIdentity tlsIdentity = new(directory);
             using DemoController media = new();
-            using PlaybackStateHub stateHub = new(media);
+            using PlaybackStateHub stateHub = new(media, history: new ListeningHistory(directory));
             using BridgeServer server = new(security, tlsIdentity, media, stateHub, options);
             server.Start();
             Console.WriteLine("self-test:protocol");
@@ -104,6 +106,8 @@ internal static partial class BridgeSelfTest
             Ensure(denied.StatusCode == HttpStatusCode.Unauthorized, "unauthorized request");
             Ensure((await client.GetAsync("/api/collection-albums?kind=artists&id=missing")).StatusCode
                 == HttpStatusCode.Unauthorized, "scoped albums require authentication");
+            Ensure((await client.GetAsync("/api/history")).StatusCode == HttpStatusCode.Unauthorized,
+                "the listening history requires authentication");
 
             HttpResponseMessage invalidPair = await PostJsonAsync(client, "/api/pair",
                 new { deviceName = "Missing code" });
@@ -189,7 +193,19 @@ internal static partial class BridgeSelfTest
             JsonElement firstSong = library.RootElement.GetProperty("items")[0];
             string firstTrackId = firstSong.GetProperty("id").GetString()!;
             Ensure(firstSong.GetProperty("title").GetString() == "Midnight Drive", "library title");
+            Ensure(!firstSong.TryGetProperty("playedAt", out _), "library songs carry no play time");
             library.Dispose();
+
+            // The demo starts more than 30 seconds into a playing song, so it is already history.
+            using (JsonDocument history = JsonDocument.Parse(await client.GetByteArrayAsync(
+                "/api/history?offset=0&limit=10")))
+            {
+                JsonElement played = history.RootElement.GetProperty("items")[0];
+                Ensure(history.RootElement.GetProperty("total").GetInt32() >= 1
+                    && played.GetProperty("id").GetString() == firstTrackId
+                    && played.GetProperty("playedAt").GetInt64() > 0,
+                    "the listening history lists the playing song with when it was played");
+            }
 
             JsonDocument search = JsonDocument.Parse(await client.GetByteArrayAsync(
                 "/api/library?query=golden&offset=0&limit=40"));

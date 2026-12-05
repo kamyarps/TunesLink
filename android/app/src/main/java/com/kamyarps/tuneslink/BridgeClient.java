@@ -93,9 +93,18 @@ class BridgeClient extends BridgeClientSupport {
         final int discNumber;
         final String artworkId;
         final String albumArtist;
+        /** When a song in the listening history was played, in Unix milliseconds; 0 elsewhere. */
+        final long playedAt;
 
         LibraryTrack(String id, String title, String artist, String album, double duration,
                      int trackNumber, int discNumber, String artworkId, String albumArtist) {
+            this(id, title, artist, album, duration, trackNumber, discNumber, artworkId,
+                    albumArtist, 0L);
+        }
+
+        LibraryTrack(String id, String title, String artist, String album, double duration,
+                     int trackNumber, int discNumber, String artworkId, String albumArtist,
+                     long playedAt) {
             this.id = id;
             this.title = title;
             this.artist = artist;
@@ -105,6 +114,7 @@ class BridgeClient extends BridgeClientSupport {
             this.discNumber = discNumber;
             this.artworkId = artworkId;
             this.albumArtist = albumArtist == null ? "" : albumArtist;
+            this.playedAt = Math.max(0L, playedAt);
         }
     }
 
@@ -391,7 +401,8 @@ class BridgeClient extends BridgeClientSupport {
                         Math.max(0, item.optInt("trackNumber", 0)),
                         Math.max(0, item.optInt("discNumber", 0)),
                         item.optString("artworkId", ""),
-                        item.optString("albumArtist", "")));
+                        item.optString("albumArtist", ""),
+                        item.optLong("playedAt", 0L)));
             }
         }
         return new LibraryPage(items,
@@ -759,6 +770,34 @@ class BridgeClient extends BridgeClientSupport {
                     return;
                 }
                 if (response.status != 200) throw failureFrom(response, "Library is unavailable");
+                deliverSuccess(result, parseLibraryPage(parseObject(response.body), limit),
+                        cancellation);
+            } catch (Exception e) {
+                deliverFailure(result, friendly(e), false, codeOf(e), cancellation);
+            }
+        });
+        cancellation.setTask(future);
+        return cancellation;
+    }
+
+    /**
+     * The songs played on the computer, newest first. A bridge from before the history answers
+     * {@link ErrorCode#NOT_FOUND}.
+     */
+    Cancellation getHistory(SecureStore.SavedBridge bridge, int offset, int limit,
+                            Result<LibraryPage> result) {
+        ConnectionCancellation cancellation = new ConnectionCancellation();
+        Future<?> future = executor.submit(() -> {
+            try {
+                String path = "/api/history?offset=" + Math.max(0, offset)
+                        + "&limit=" + clamp(limit, 1, 60);
+                BridgeHttpClient.Response response = request(bridge.host, bridge.port,
+                        bridge.tlsFingerprint, bridge.token, "GET", path, null, cancellation);
+                if (response.status == 401) {
+                    deliverFailure(result, "This phone is no longer paired", true, cancellation);
+                    return;
+                }
+                if (response.status != 200) throw failureFrom(response, "History is unavailable");
                 deliverSuccess(result, parseLibraryPage(parseObject(response.body), limit),
                         cancellation);
             } catch (Exception e) {

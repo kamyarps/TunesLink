@@ -41,6 +41,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
@@ -57,6 +60,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.graphics.get
+import androidx.core.os.ConfigurationCompat
+import android.text.format.DateFormat
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 
 @Composable
@@ -90,7 +100,12 @@ internal fun LibraryBrowseScreen(
     }
     val filterFocusParking = remember { FocusRequester() }
     // Songs grouped under album headings are an artist's or genre's: short enough to scroll.
-    val fastScroll = !(showingTracks && groupTracksByAlbum) && showsFastScroller(browse.total)
+    val fastScroll = !(showingTracks && groupTracksByAlbum) && !browse.showsHistory &&
+        showsFastScroller(browse.total)
+    val historyRows = remember(browse.tracks, browse.showsHistory) {
+        if (browse.showsHistory) historyRows(browse.tracks, TimeZone.getDefault()) else emptyList()
+    }
+    val playedTime = rememberPlayedTimeFormat()
     val fastScrollBinding = rememberFastScroll(
         identity = if (showingTracks) browseIdentity else browse.albumParent?.id ?: browse.kind?.name,
         list = listState,
@@ -181,7 +196,7 @@ internal fun LibraryBrowseScreen(
             }
             showingTracks && browse.tracks.isEmpty() -> {
                 val empty = if (browse.selectedCollection == null) {
-                    LibraryBrowseKind.Songs.emptyCopy()
+                    browse.kind.emptyCopy()
                 } else {
                     LibraryEmptyCopy(R.string.no_songs, R.string.no_songs_detail)
                 }
@@ -200,7 +215,7 @@ internal fun LibraryBrowseScreen(
                 ) {
                     if (browse.visibleCursor.windowStart == 0) item(contentType = "count") {
                         Text(
-                            if (showingTracks) {
+                            if (showingTracks && !browse.showsHistory) {
                                 pluralStringResource(R.plurals.song_count, browse.total, browse.total)
                             } else {
                                 libraryCountLabel(browse.kind, browse.total)
@@ -218,7 +233,27 @@ internal fun LibraryBrowseScreen(
                             LibraryPageError(browseError) { viewModel.retryBrowse(browse.visibleTarget) }
                         }
                     }
-                    if (showingTracks && groupTracksByAlbum) {
+                    if (browse.showsHistory) {
+                        items(
+                            historyRows,
+                            key = HistoryRow::key,
+                            contentType = { row -> if (row is HistoryRow.Day) "day-heading" else "track" },
+                        ) { row ->
+                            when (row) {
+                                is HistoryRow.Day -> HistoryDayHeading(row)
+                                is HistoryRow.Play -> TrackRow(
+                                    row.track,
+                                    artworkSource,
+                                    enabled = state.playbackControlsEnabled,
+                                    pending = false,
+                                    current = false,
+                                    playing = false,
+                                    playedAt = playedTime(row.track.playedAt),
+                                    onClick = { viewModel.playTrack(row.track) },
+                                )
+                            }
+                        }
+                    } else if (showingTracks && groupTracksByAlbum) {
                         items(
                             trackRows,
                             key = LibraryBrowseRow::key,
@@ -469,6 +504,7 @@ private fun LibraryBrowseKind.displayName(): String = when (this) {
     LibraryBrowseKind.Albums -> stringResource(R.string.albums)
     LibraryBrowseKind.Songs -> stringResource(R.string.songs)
     LibraryBrowseKind.Genres -> stringResource(R.string.genres)
+    LibraryBrowseKind.History -> stringResource(R.string.history)
 }
 
 internal data class LibraryEmptyCopy(val title: Int, val detail: Int)
@@ -480,6 +516,7 @@ internal fun LibraryBrowseKind?.emptyCopy(): LibraryEmptyCopy = when (this) {
     LibraryBrowseKind.Albums, null -> LibraryEmptyCopy(R.string.no_albums, R.string.no_albums_library_detail)
     LibraryBrowseKind.Songs -> LibraryEmptyCopy(R.string.no_songs, R.string.no_songs_library_detail)
     LibraryBrowseKind.Genres -> LibraryEmptyCopy(R.string.no_genres, R.string.no_genres_detail)
+    LibraryBrowseKind.History -> LibraryEmptyCopy(R.string.no_history, R.string.no_history_detail)
 }
 
 internal fun LibraryBrowseKind?.countPlural(): Int = when (this) {
@@ -488,6 +525,7 @@ internal fun LibraryBrowseKind?.countPlural(): Int = when (this) {
     LibraryBrowseKind.Albums -> R.plurals.album_count
     LibraryBrowseKind.Songs -> R.plurals.song_count
     LibraryBrowseKind.Genres -> R.plurals.genre_count
+    LibraryBrowseKind.History -> R.plurals.play_count
     null -> R.plurals.result_count
 }
 
@@ -501,6 +539,52 @@ private fun LibraryBrowseKind.icon() = when (this) {
     LibraryBrowseKind.Albums -> TuneLinkIcons.Album
     LibraryBrowseKind.Songs -> TuneLinkIcons.MusicNote
     LibraryBrowseKind.Genres -> TuneLinkIcons.Equalizer
+    LibraryBrowseKind.History -> TuneLinkIcons.History
+}
+
+/** "Today", "Yesterday", or the date, heading a day of the listening history. */
+@Composable
+internal fun historyDayLabel(day: HistoryRow.Day): String {
+    val zone = TimeZone.getDefault()
+    val now = System.currentTimeMillis()
+    val today = localEpochDay(now, zone)
+    return when (day.epochDay) {
+        today -> stringResource(R.string.history_today)
+        today - 1 -> stringResource(R.string.history_yesterday)
+        else -> {
+            val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.ROOT
+            remember(day.at, locale, zone, today) {
+                val calendar = Calendar.getInstance(zone, locale)
+                val thisYear = calendar.apply { timeInMillis = now }.get(Calendar.YEAR)
+                val year = calendar.apply { timeInMillis = day.at }.get(Calendar.YEAR)
+                val skeleton = if (year == thisYear) "EEEEdMMMM" else "EEEEdMMMMyyyy"
+                SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
+                    .apply { timeZone = zone }
+                    .format(Date(day.at))
+            }
+        }
+    }
+}
+
+/** Formats when a song in the history was played, in the phone's 12- or 24-hour style. */
+@Composable
+internal fun rememberPlayedTimeFormat(): (Long) -> String {
+    val context = LocalContext.current
+    val format = remember(context) { DateFormat.getTimeFormat(context) }
+    return remember(format) { { playedAt -> format.format(Date(playedAt)) } }
+}
+
+@Composable
+private fun HistoryDayHeading(day: HistoryRow.Day) {
+    Text(
+        historyDayLabel(day),
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = TunesLinkTheme.colors.primaryText,
+        modifier = Modifier
+            .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 4.dp)
+            .semantics { heading() },
+    )
 }
 
 @Composable
@@ -756,6 +840,8 @@ private fun TrackRow(
     current: Boolean,
     playing: Boolean,
     onClick: () -> Unit,
+    /** When a song in the history was played; shown instead of its length. */
+    playedAt: String? = null,
 ) {
     val startingPlaybackDescription = stringResource(R.string.starting_playback)
     val emphasis = if (enabled) 1f else DISABLED_ROW_TEXT_ALPHA
@@ -808,6 +894,15 @@ private fun TrackRow(
                 ),
                 tint = TunesLinkTheme.colors.accentText.copy(alpha = emphasis),
                 modifier = Modifier.size(20.dp),
+            )
+        } else if (playedAt != null) {
+            val spoken = stringResource(R.string.played_at, playedAt)
+            Text(
+                playedAt,
+                style = MaterialTheme.typography.labelMedium.tabularNumerals(),
+                color = TunesLinkTheme.colors.secondaryText.copy(alpha = emphasis),
+                textAlign = TextAlign.End,
+                modifier = Modifier.semantics { contentDescription = spoken },
             )
         } else {
             val spoken = spokenDuration(track.duration)

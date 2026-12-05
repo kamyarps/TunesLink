@@ -36,6 +36,12 @@ internal enum class LibraryBrowseKind(val wireValue: String) {
     Albums("albums"),
     Songs("songs"),
     Genres("genres"),
+    /** The songs played on the computer, newest first. */
+    History("history"),
+    ;
+
+    /** Songs and History list songs directly instead of collections to open. */
+    val listsSongs: Boolean get() = this == Songs || this == History
 }
 
 internal sealed interface TunesLinkRoute {
@@ -114,7 +120,12 @@ internal data class TrackUiState(
     val trackNumber: Int = 0,
     val discNumber: Int = 0,
     val albumArtist: String = "",
-)
+    /** When this play in the listening history happened, in Unix milliseconds; 0 elsewhere. */
+    val playedAt: Long = 0,
+) {
+    /** Unique within a list: the history can hold a song more than once, at different times. */
+    val rowKey: String get() = if (playedAt > 0) "$id@$playedAt" else id
+}
 
 internal data class LibraryCollectionUiState(
     val id: String,
@@ -178,13 +189,13 @@ internal data class LibraryBrowseUiState(
 ) {
     val canNavigateUp: Boolean get() = kind != null
     /** Artists, albums, genres, and playlists can be narrowed; Songs is what Search is for. */
-    val filterable: Boolean get() = kind != null && kind != LibraryBrowseKind.Songs
+    val filterable: Boolean get() = kind != null && !kind.listsSongs
     /** A list with nothing in it at all has nothing to narrow; a narrowed one keeps its field. */
     val showsFilterField: Boolean
         get() = filterable && (filterText.isNotEmpty() || collectionsFilter.isNotEmpty() ||
             collections.isNotEmpty())
     val showingTracks: Boolean
-        get() = kind == LibraryBrowseKind.Songs || selectedCollection != null
+        get() = kind?.listsSongs == true || selectedCollection != null
     val visibleTarget: LibraryBrowseTarget
         get() = if (showingTracks) LibraryBrowseTarget.Tracks else LibraryBrowseTarget.Collections
 

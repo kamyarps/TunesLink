@@ -85,7 +85,7 @@ internal fun TunesLinkViewModel.openLibraryKind(kind: LibraryBrowseKind) {
     browseTracksRequest.cancel()
     browseCollectionsGeneration++
     browseTracksGeneration++
-    val tracksOnly = kind == LibraryBrowseKind.Songs
+    val tracksOnly = kind.listsSongs
     mutableState.update {
         it.copy(
             browse = LibraryBrowseUiState(
@@ -96,7 +96,7 @@ internal fun TunesLinkViewModel.openLibraryKind(kind: LibraryBrowseKind) {
         )
     }
     if (tracksOnly) {
-        browseTracksRequest = repository.getLibrary("", 0, TunesLinkViewModel.PAGE_SIZE,
+        browseTracksRequest = requestSongs(kind, null, 0, TunesLinkViewModel.PAGE_SIZE,
             browseTracksResult(browseTracksGeneration, replace = true))
     } else {
         browseCollectionsRequest = repository.getCollections(
@@ -175,7 +175,7 @@ internal fun LibraryBrowseUiState.openAlbums(collection: LibraryCollectionUiStat
 
 internal fun TunesLinkViewModel.openLibraryCollection(collection: LibraryCollectionUiState) {
     val kind = mutableState.value.browse.kind ?: return
-    if (kind == LibraryBrowseKind.Songs) return
+    if (kind.listsSongs) return
     browseTracksRequest.cancel()
     val generation = ++browseTracksGeneration
     mutableState.update {
@@ -299,8 +299,8 @@ internal fun TunesLinkViewModel.restoreBrowseAfterReconnect() {
     mutableState.update { it.copy(browse = it.browse.afterReconnect()) }
     val browse = mutableState.value.browse
     if (browse.kind == null) return
-    if (browse.kind != LibraryBrowseKind.Songs) retryBrowse(LibraryBrowseTarget.Collections)
-    if (browse.kind == LibraryBrowseKind.Songs || browse.selectedCollection != null) {
+    if (!browse.kind.listsSongs) retryBrowse(LibraryBrowseTarget.Collections)
+    if (browse.kind.listsSongs || browse.selectedCollection != null) {
         retryBrowse(LibraryBrowseTarget.Tracks)
     }
 }
@@ -337,15 +337,22 @@ private fun TunesLinkViewModel.requestBrowsePage(
         return
     }
     browseTracksRequest.cancel()
-    browseTracksRequest = if (selected != null) {
-        repository.getCollectionTracks(
-            kind.wireValue, selected.id, "", offset, limit,
-            browseTracksResult(browseTracksGeneration, replace, requestedOffset = offset),
-        )
-    } else {
-        repository.getLibrary("", offset, limit,
-            browseTracksResult(browseTracksGeneration, replace, requestedOffset = offset))
-    }
+    browseTracksRequest = requestSongs(kind, selected, offset, limit,
+        browseTracksResult(browseTracksGeneration, replace, requestedOffset = offset))
+}
+
+/** A page of the songs [kind] lists: a collection's, the whole library's, or the history's. */
+private fun TunesLinkViewModel.requestSongs(
+    kind: LibraryBrowseKind,
+    selected: SelectedLibraryCollection?,
+    offset: Int,
+    limit: Int,
+    result: BridgeRepository.PageResult<BridgeClient.LibraryPage>,
+): BridgeRepository.RequestHandle = when {
+    selected != null -> repository.getCollectionTracks(kind.wireValue, selected.id, "", offset,
+        limit, result)
+    kind == LibraryBrowseKind.History -> repository.getHistory(offset, limit, result)
+    else -> repository.getLibrary("", offset, limit, result)
 }
 
 internal fun TunesLinkViewModel.playTrack(
@@ -692,7 +699,7 @@ internal fun TunesLinkViewModel.browseTracksResult(generation: Int, replace: Boo
                         value.offset,
                         replace || state.browse.tracks.isEmpty(),
                         TunesLinkViewModel.MAX_LIBRARY_WINDOW_ITEMS,
-                        key = TrackUiState::id,
+                        key = TrackUiState::rowKey,
                     )
                     return@update state.copy(
                         browse = state.browse.copy(
@@ -713,7 +720,7 @@ internal fun TunesLinkViewModel.browseTracksResult(generation: Int, replace: Boo
                     replaced,
                     TunesLinkViewModel.MAX_LIBRARY_WINDOW_ITEMS,
                     total = value.total,
-                    key = TrackUiState::id,
+                    key = TrackUiState::rowKey,
                 )
                 state.copy(
                     browse = state.browse.copy(
@@ -749,7 +756,15 @@ private fun TunesLinkViewModel.failBrowseCursor(
     code: BridgeClient.ErrorCode,
     requestedOffset: Int,
 ) {
-    val failure = localizedFailure(message, R.string.error_library_unavailable, code)
+    // A computer running a TunesLink from before the history has nowhere to answer from.
+    val olderBridge = code == BridgeClient.ErrorCode.NOT_FOUND &&
+        target == LibraryBrowseTarget.Tracks &&
+        mutableState.value.browse.kind == LibraryBrowseKind.History
+    val failure = if (olderBridge) {
+        localizedString(R.string.history_needs_update)
+    } else {
+        localizedFailure(message, R.string.error_library_unavailable, code)
+    }
     mutableState.update {
         val cursor = it.browse.cursor(target)
         it.copy(
@@ -856,5 +871,6 @@ private fun BridgeClient.LibraryTrack.toUiState(untitled: () -> String) = TrackU
     trackNumber = trackNumber,
     discNumber = discNumber,
     albumArtist = albumArtist,
+    playedAt = playedAt,
 )
 

@@ -145,6 +145,15 @@ internal object TuneLinkIcons {
             "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z",
         )
     }
+    // history.svg
+    val History: ImageVector by lazy {
+        lineIcon("History", autoMirror = false,
+            filledPaths = emptySet(),
+            "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8",
+            "M3 3v5h5",
+            "M12 7v5l4 2",
+        )
+    }
     // list-music.svg
     val PlaylistPlay: ImageVector by lazy {
         lineIcon("PlaylistPlay", autoMirror = true,

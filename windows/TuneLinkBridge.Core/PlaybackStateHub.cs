@@ -30,7 +30,12 @@ internal sealed class PlaybackStateHub : IDisposable
     // A busy worker (a long queue build, a request in flight) is not a closed iTunes. Phones keep
     // the last good state through a few slow samples before they are told iTunes is unavailable.
     private const int UnavailableAfterFailures = 3;
+    // With no phone listening, iTunes is still checked now and then so the listening history
+    // keeps up with songs played from the computer or from a locked phone.
+    internal static readonly TimeSpan HistoryInterval = TimeSpan.FromSeconds(15);
     private readonly IMediaController media;
+    private readonly ListeningHistory? history;
+    private readonly Func<bool> mediaRunning;
     private readonly TimeProvider timeProvider;
     private readonly CancellationTokenSource cancellation = new();
     private readonly SemaphoreSlim sampleGate = new(1, 1);
@@ -45,12 +50,22 @@ internal sealed class PlaybackStateHub : IDisposable
     private long sequence;
     private bool disposed;
 
-    public PlaybackStateHub(IMediaController media, TimeProvider? timeProvider = null)
+    /// <param name="history">Told every state sampled; null keeps no history.</param>
+    /// <param name="mediaRunning">Whether the media player is open, checked before a state is
+    /// sampled for <paramref name="history"/> alone, so the bridge never connects to it, or starts
+    /// a worker, when it is closed.</param>
+    public PlaybackStateHub(IMediaController media, TimeProvider? timeProvider = null,
+        ListeningHistory? history = null, Func<bool>? mediaRunning = null)
     {
         this.media = media;
         this.timeProvider = timeProvider ?? TimeProvider.System;
+        this.history = history;
+        this.mediaRunning = mediaRunning ?? (() => true);
         sampler = Task.Run(SampleLoopAsync);
     }
+
+    /// <summary>The songs played while the bridge was running; null when none is kept.</summary>
+    public ListeningHistory? History => history;
 
     public PlaybackState? Current
     {
@@ -107,7 +122,16 @@ internal sealed class PlaybackStateHub : IDisposable
             {
                 if (!HasSubscribers())
                 {
-                    await wake.WaitAsync(cancellation.Token).ConfigureAwait(false);
+                    if (history is null)
+                    {
+                        await wake.WaitAsync(cancellation.Token).ConfigureAwait(false);
+                        continue;
+                    }
+                    // A phone subscribing wakes the loop at once; otherwise sample for the history.
+                    if (await wake.WaitAsync(HistoryInterval, cancellation.Token).ConfigureAwait(false)
+                        || !mediaRunning())
+                        continue;
+                    await SampleAsync(cancellation.Token).ConfigureAwait(false);
                     continue;
                 }
                 await SampleAsync(cancellation.Token).ConfigureAwait(false);
@@ -187,6 +211,7 @@ internal sealed class PlaybackStateHub : IDisposable
             }
             if (update is not null)
                 foreach (Channel<PlaybackStateUpdate> target in targets) target.Writer.TryWrite(update);
+            history?.Observe(sampled);
             return sampled;
         }
         finally

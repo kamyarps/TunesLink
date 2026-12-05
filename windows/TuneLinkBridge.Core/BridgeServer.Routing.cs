@@ -227,6 +227,18 @@ internal sealed partial class BridgeServer
             return;
         }
 
+        if (request.Method == "GET" && path == "/api/history")
+        {
+            int offset = int.TryParse(QueryValue(request.Target, "offset"), out int parsedOffset)
+                ? Math.Max(parsedOffset, 0) : 0;
+            int limit = int.TryParse(QueryValue(request.Target, "limit"), out int parsedLimit)
+                ? Math.Clamp(parsedLimit, 1, 60) : 40;
+            LibraryPage page = stateHub.History?.Page(offset, limit)
+                ?? new LibraryPage([], 0, limit, 0, false, "history:0");
+            await WriteJsonAsync(stream, 200, page, token);
+            return;
+        }
+
         if (request.Method == "GET" && path == "/api/library")
         {
             string query = QueryValue(request.Target, "query").Trim();

@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.max
 import kotlin.math.min
+import java.util.TimeZone
 
 private class TabletLibraryActions(
     val artwork: LibraryArtworkSource,
@@ -699,6 +700,21 @@ private fun TabletLibraryPane(state: TunesLinkUiState, actions: TabletLibraryAct
             onRetry = { actions.openKind(LibraryBrowseKind.Songs) },
             emptyCopy = LibraryBrowseKind.Songs.emptyCopy(),
             onJump = { actions.jump(LibraryBrowseTarget.Tracks, it) },
+        )
+        LibraryBrowseKind.History -> TabletSongsPane(
+            title = stringResource(R.string.history),
+            tracks = state.browse.tracks,
+            cursor = state.browse.tracksCursor,
+            onLoadPrevious = { actions.loadPrevious(LibraryBrowseTarget.Tracks) },
+            onLoadMore = { actions.loadMore(LibraryBrowseTarget.Tracks) },
+            player = state.player,
+            controlsEnabled = state.playbackControlsEnabled,
+            onPlayTrack = actions.playTrack,
+            onRetry = { actions.openKind(LibraryBrowseKind.History) },
+            emptyCopy = LibraryBrowseKind.History.emptyCopy(),
+            listIdentity = "history",
+            countPlural = R.plurals.play_count,
+            history = true,
         )
         LibraryBrowseKind.Artists,
         LibraryBrowseKind.Genres,
@@ -1478,10 +1494,16 @@ private fun TabletSongsPane(
     numberByTrack: Boolean = false,
     /** Brings a song outside the loaded rows into view; null where no fast scroller is offered. */
     onJump: ((Int) -> Unit)? = null,
+    /** The listening history: plays under the day they happened, each with its time. */
+    history: Boolean = false,
 ) {
     val listState = key(listIdentity) { rememberLazyListState() }
     LibraryPagination(listState, cursor, onLoadPrevious, onLoadMore)
     val fastScroll = onJump != null && showsFastScroller(cursor.total)
+    val historyRows = remember(tracks, history) {
+        if (history) historyRows(tracks, TimeZone.getDefault()) else emptyList()
+    }
+    val playedTime = rememberPlayedTimeFormat()
     val fastScrollBinding = rememberFastScroll(listIdentity, listState, cursor, tracks.size,
         cursor.leadingItems(heading = false), request = { onJump?.invoke(it) })
     val error = cursor.error
@@ -1514,7 +1536,7 @@ private fun TabletSongsPane(
                         TabletPaneHeading(title, pluralStringResource(countPlural, cursor.total, cursor.total))
                     }
                     Box(Modifier.padding(horizontal = if (showFullColumns) 20.dp else 12.dp)) {
-                        TabletSongTableHeader(showFullColumns)
+                        TabletSongTableHeader(showFullColumns, history)
                     }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -1536,7 +1558,28 @@ private fun TabletSongsPane(
                         if (cursor.showsPreviousError) item(key = "songs-previous-error", contentType = "error") {
                             LibraryPageError(error, onRetry)
                         }
-                        itemsIndexed(
+                        if (history) {
+                            itemsIndexed(
+                                historyRows,
+                                key = { _, row -> row.key },
+                                contentType = { _, row -> if (row is HistoryRow.Day) "day-heading" else "track" },
+                            ) { index, row ->
+                                when (row) {
+                                    is HistoryRow.Day -> TabletHistoryDayHeading(row, first = index == 0)
+                                    is HistoryRow.Play -> TabletTrackRow(
+                                        track = row.track,
+                                        position = 0,
+                                        current = false,
+                                        playing = false,
+                                        enabled = enabled,
+                                        onPlay = { onPlayTrack(row.track, null) },
+                                        showColumns = showFullColumns,
+                                        showMetadataUnderTitle = showHeading && !showFullColumns,
+                                        playedAt = playedTime(row.track.playedAt),
+                                    )
+                                }
+                            }
+                        } else itemsIndexed(
                             tracks,
                             key = { _, track -> track.id },
                             contentType = { _, _ -> "track" },
@@ -1571,7 +1614,7 @@ private fun TabletSongsPane(
 }
 
 @Composable
-private fun TabletSongTableHeader(showFullColumns: Boolean) {
+private fun TabletSongTableHeader(showFullColumns: Boolean, history: Boolean = false) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -1579,8 +1622,11 @@ private fun TabletSongTableHeader(showFullColumns: Boolean) {
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(stringResource(R.string.track_number_column), style = MaterialTheme.typography.labelMedium, color = TunesLinkTheme.colors.secondaryText,
-            modifier = Modifier.width(42.dp))
+        // The history's plays are not numbered; its time column is when each was played.
+        if (!history) {
+            Text(stringResource(R.string.track_number_column), style = MaterialTheme.typography.labelMedium,
+                color = TunesLinkTheme.colors.secondaryText, modifier = Modifier.width(42.dp))
+        }
         Text(stringResource(R.string.song), style = MaterialTheme.typography.labelMedium,
             color = TunesLinkTheme.colors.secondaryText, modifier = Modifier.weight(2f))
         if (showFullColumns) {
@@ -1589,9 +1635,10 @@ private fun TabletSongTableHeader(showFullColumns: Boolean) {
             Text(stringResource(R.string.album), style = MaterialTheme.typography.labelMedium,
                 color = TunesLinkTheme.colors.secondaryText, modifier = Modifier.weight(1.1f))
         }
-        Text(stringResource(R.string.time), style = MaterialTheme.typography.labelMedium,
+        Text(stringResource(if (history) R.string.played_column else R.string.time),
+            style = MaterialTheme.typography.labelMedium,
             color = TunesLinkTheme.colors.secondaryText, textAlign = TextAlign.End,
-            modifier = Modifier.width(62.dp))
+            modifier = Modifier.width(72.dp))
     }
 }
 
@@ -1610,6 +1657,8 @@ private fun TabletTrackRow(
     showColumns: Boolean,
     showMetadataUnderTitle: Boolean = false,
     striped: Boolean = false,
+    /** When a song in the history was played; shown instead of its number and length. */
+    playedAt: String? = null,
 ) {
     val emphasis = if (enabled) 1f else DISABLED_ROW_TEXT_ALPHA
     val secondary = TunesLinkTheme.colors.secondaryText.copy(alpha = emphasis)
@@ -1635,7 +1684,7 @@ private fun TabletTrackRow(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(42.dp), contentAlignment = Alignment.CenterStart) {
+        if (playedAt == null) Box(Modifier.width(42.dp), contentAlignment = Alignment.CenterStart) {
             if (current) {
                 NowPlayingIndicator(
                     playing = playing,
@@ -1688,19 +1737,36 @@ private fun TabletTrackRow(
                 modifier = Modifier.weight(1.1f).padding(start = 12.dp),
             )
         }
-        val spoken = spokenDuration(track.duration)
+        val spoken = if (playedAt != null) {
+            stringResource(R.string.played_at, playedAt)
+        } else {
+            spokenDuration(track.duration)
+        }
         Text(
-            formatTime(track.duration),
+            playedAt ?: formatTime(track.duration),
             style = MaterialTheme.typography.labelMedium.tabularNumerals(),
             color = secondary,
             textAlign = TextAlign.End,
             maxLines = 1,
             modifier = Modifier
-                .width(62.dp)
+                .width(if (playedAt != null) 72.dp else 62.dp)
                 .padding(start = 8.dp)
                 .semantics { contentDescription = spoken },
         )
     }
+}
+
+@Composable
+private fun TabletHistoryDayHeading(day: HistoryRow.Day, first: Boolean) {
+    Text(
+        historyDayLabel(day),
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = TunesLinkTheme.colors.primaryText,
+        modifier = Modifier
+            .padding(start = 12.dp, end = 12.dp, top = if (first) 0.dp else 18.dp, bottom = 6.dp)
+            .semantics { heading() },
+    )
 }
 
 @Composable
@@ -1774,6 +1840,7 @@ private fun LibraryBrowseKind.tabletLabel(): String = when (this) {
     LibraryBrowseKind.Albums -> stringResource(R.string.albums)
     LibraryBrowseKind.Songs -> stringResource(R.string.songs)
     LibraryBrowseKind.Genres -> stringResource(R.string.genres)
+    LibraryBrowseKind.History -> stringResource(R.string.history)
 }
 
 private fun LibraryBrowseKind.selectionHint(): Int = when (this) {
@@ -1782,6 +1849,7 @@ private fun LibraryBrowseKind.selectionHint(): Int = when (this) {
     LibraryBrowseKind.Playlists,
     LibraryBrowseKind.Albums,
     LibraryBrowseKind.Songs,
+    LibraryBrowseKind.History,
     -> R.string.select_playlist_hint
 }
 
@@ -1791,4 +1859,5 @@ private fun LibraryBrowseKind.tabletIcon(): ImageVector = when (this) {
     LibraryBrowseKind.Albums -> TuneLinkIcons.Album
     LibraryBrowseKind.Songs -> TuneLinkIcons.MusicNote
     LibraryBrowseKind.Genres -> TuneLinkIcons.Equalizer
+    LibraryBrowseKind.History -> TuneLinkIcons.History
 }

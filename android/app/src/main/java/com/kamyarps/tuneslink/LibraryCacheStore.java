@@ -198,6 +198,8 @@ final class LibraryCacheStore implements AutoCloseable {
         }
         return switch (parts[0]) {
             case "songs", "albums", "artists", "genres" -> "library";
+            // Every play changes the history's revision, which covers all of its pages.
+            case "history" -> "history";
             default -> "request:" + requestKey;
         };
     }
@@ -217,6 +219,7 @@ final class LibraryCacheStore implements AutoCloseable {
             item.put("discNumber", track.discNumber);
             item.put("artworkId", track.artworkId);
             item.put("albumArtist", track.albumArtist);
+            if (track.playedAt > 0) item.put("playedAt", track.playedAt);
             items.put(item);
         }
         json.put("items", items);

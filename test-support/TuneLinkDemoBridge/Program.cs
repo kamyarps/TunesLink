@@ -29,7 +29,7 @@ internal static class Program
             ValueAfter(args, "--library-fault-file"),
             ValueAfter(args, "--playback-fault-file"),
             ValueAfter(args, "--artwork-fault-file"));
-        using PlaybackStateHub stateHub = new(media);
+        using PlaybackStateHub stateHub = new(media, history: new ListeningHistory(configDirectory));
         using BridgeServer server = new(security, identity, media, stateHub, options);
         try
         {

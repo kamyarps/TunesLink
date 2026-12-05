@@ -2,6 +2,7 @@ package com.kamyarps.tuneslink
 
 import androidx.compose.ui.input.key.Key
 import android.graphics.Bitmap
+import java.util.TimeZone
 
 internal enum class PairingPhase { Editing, Submitting, Success }
 
@@ -277,6 +278,46 @@ internal fun libraryBrowseAlbums(tracks: List<TrackUiState>): List<LibraryBrowse
 /** The same albums flattened for a single-column list. */
 internal fun libraryBrowseRows(tracks: List<TrackUiState>): List<LibraryBrowseRow> =
     libraryBrowseAlbums(tracks).flatMap { album -> listOf(album.heading) + album.songs }
+
+/** One row of the listening history: the heading of a day, or a play on it. */
+internal sealed interface HistoryRow {
+    val key: String
+
+    /** [epochDay] counts days since 1 January 1970 where it was played; [at] is a play on it. */
+    data class Day(override val key: String, val epochDay: Long, val at: Long) : HistoryRow
+
+    data class Play(val track: TrackUiState) : HistoryRow {
+        override val key: String get() = "play:${track.rowKey}"
+    }
+}
+
+/**
+ * Puts the history's plays, newest first, under the day each was played in [zone]. A heading is
+ * keyed by the play below it, so a clock set back cannot give two headings one key.
+ */
+internal fun historyRows(tracks: List<TrackUiState>, zone: TimeZone): List<HistoryRow> {
+    val rows = ArrayList<HistoryRow>(tracks.size + 8)
+    var day: Long? = null
+    tracks.forEach { track ->
+        val played = localEpochDay(track.playedAt, zone)
+        if (played != day) {
+            rows += HistoryRow.Day("day:${track.rowKey}", played, track.playedAt)
+            day = played
+        }
+        rows += HistoryRow.Play(track)
+    }
+    return rows
+}
+
+private const val DAY_MILLIS = 86_400_000L
+
+// java.util rather than java.time: on Android 6 java.time is a backport that the APK would carry.
+internal fun localEpochDay(millis: Long, zone: TimeZone): Long =
+    Math.floorDiv(millis + zone.getOffset(millis), DAY_MILLIS)
+
+/** History is a list of its own: day headings, no fast scroller, and no current-song marks. */
+internal val LibraryBrowseUiState.showsHistory: Boolean
+    get() = kind == LibraryBrowseKind.History && selectedCollection == null
 
 /**
  * An artist or a genre is browsed to reach an album, so their songs are shown album by album.

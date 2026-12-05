@@ -742,6 +742,15 @@ final class BridgeRepository implements AutoCloseable {
                         networkResult));
     }
 
+    /** The songs played on the computer, newest first, cached like any other page of songs. */
+    RequestHandle getHistory(int offset, int limit, PageResult<BridgeClient.LibraryPage> result) {
+        BridgeSession.Request request = capture();
+        if (request == null) return RequestHandle.NONE;
+        String key = LibraryPageLoader.requestKey("history", "", "", offset, limit);
+        return loadCachedTracksThenNetwork(request, key, result,
+                networkResult -> client.getHistory(request.bridge, offset, limit, networkResult));
+    }
+
     RequestHandle getCollectionTracks(String kind, String id, String query, int offset, int limit,
                                       PageResult<BridgeClient.LibraryPage> result) {
         BridgeSession.Request request = capture();

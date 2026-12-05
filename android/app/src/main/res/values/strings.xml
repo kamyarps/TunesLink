@@ -32,6 +32,7 @@
     <string name="albums">Albums</string>
     <string name="songs">Songs</string>
     <string name="genres">Genres</string>
+    <string name="history">History</string>
     <string name="song">Song</string>
     <string name="track_number_column">#</string>
     <string name="artist">Artist</string>
@@ -58,6 +59,7 @@
     <string name="cancel">Cancel</string>
     <plurals name="result_count"><item quantity="one">%d result</item><item quantity="other">%d results</item></plurals>
     <plurals name="song_count"><item quantity="one">%d song</item><item quantity="other">%d songs</item></plurals>
+    <plurals name="play_count"><item quantity="one">%d play</item><item quantity="other">%d plays</item></plurals>
     <plurals name="album_count"><item quantity="one">%d album</item><item quantity="other">%d albums</item></plurals>
     <string name="connection_status_accessibility">%1$s, %2$s</string>
     <string name="connection_default">Connection</string>
@@ -217,6 +219,13 @@
     <string name="no_albums_library_detail">Albums in your iTunes library appear here.</string>
     <string name="no_genres">No genres</string>
     <string name="no_genres_detail">Genres in your iTunes library appear here.</string>
+    <string name="no_history">Nothing played yet</string>
+    <string name="no_history_detail">Songs iTunes plays on your computer appear here once they have played for 30 seconds.</string>
+    <string name="history_needs_update">Update TunesLink on your computer to see what it has played.</string>
+    <string name="history_today">Today</string>
+    <string name="history_yesterday">Yesterday</string>
+    <string name="played_at">Played at %1$s</string>
+    <string name="played_column">Played</string>
     <string name="no_songs_library_detail">Songs in your iTunes library appear here.</string>
     <string name="select_artist_hint">Select an artist to see their albums and songs.</string>
     <string name="select_genre_hint">Select a genre to see its albums and songs.</string>

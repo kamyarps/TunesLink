@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace TunesLinkBridge;
 
 internal sealed record PlaybackState(
@@ -16,6 +18,8 @@ internal sealed record PlaybackState(
 
 internal sealed record ArtworkData(string Id, byte[] Bytes, string ContentType);
 
+/// <param name="PlayedAt">When a song in the listening history was played, in Unix milliseconds;
+/// null, and left out of the wire, for every other list.</param>
 internal sealed record LibraryTrack(
     string Id,
     string Title,
@@ -25,7 +29,8 @@ internal sealed record LibraryTrack(
     int TrackNumber,
     int DiscNumber,
     string ArtworkId,
-    string AlbumArtist);
+    string AlbumArtist,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PlayedAt = null);
 
 internal sealed record LibraryPage(
     IReadOnlyList<LibraryTrack> Items,

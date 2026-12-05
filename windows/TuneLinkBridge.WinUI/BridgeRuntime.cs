@@ -123,7 +123,9 @@ internal sealed class BridgeRuntime : IDisposable
             media = controller = launch.Demo
                 ? new DemoController()
                 : new IsolatedItunesController(configDirectory: launch.ConfigDirectory);
-            StateHub = stateHub = new PlaybackStateHub(media);
+            StateHub = stateHub = new PlaybackStateHub(media,
+                history: new ListeningHistory(launch.ConfigDirectory ?? BrandPaths.UserConfigDirectory()),
+                mediaRunning: launch.Demo ? null : ItunesController.IsItunesRunning);
             AddressSelector = addressSelector = new NetworkAddressSelector();
             Server = server = new BridgeServer(
                 Security, Identity, media, StateHub, Options, AddressSelector);
